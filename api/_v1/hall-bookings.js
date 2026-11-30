@@ -387,6 +387,9 @@ var hall_bookings_default = makeHandler(async (req, res) => {
       return res.status(200).json({ status: 200, data: result.approvedBooking, message: "Booking posted and journal entries created successfully" });
     }
     if (action === "revert") {
+      if (!await isAdminOrAbove(req)) {
+        return res.status(403).json({ error: { message: "Forbidden: Only Admin or Super Admin can revert a posted hall booking", status: 403 } });
+      }
       const { id } = req.body;
       if (!id) return res.status(400).json({ error: { message: "Booking ID is required", status: 400 } });
       const booking = await prisma.hallBooking.findUnique({ where: { id } });
@@ -467,9 +470,6 @@ var hall_bookings_default = makeHandler(async (req, res) => {
       return res.status(400).json({ error: { message: "Received Amount cannot exceed Net Amount", status: 400 } });
     }
     const calculatedRemainingAmount = Math.round((calculatedNetAmount - parsedReceivedAmount) * 100) / 100;
-    if (requestedCreateStatus === "POSTED" && calculatedRemainingAmount > 0) {
-      return res.status(400).json({ error: { message: `Cannot set status to POSTED: Remaining amount must be 0 before posting to ledger. (Remaining: Rs. ${Math.round(calculatedRemainingAmount).toLocaleString()})`, status: 400 } });
-    }
     if ((paymentMethod === "BANK" || paymentMethod === "CHEQUE") && !bankAccountId) {
       return res.status(400).json({ error: { message: "Bank account is required for Bank/Cheque payment methods", status: 400 } });
     }
@@ -571,6 +571,9 @@ var hall_bookings_default = makeHandler(async (req, res) => {
         const receiptNo = parsedCustomReceiptNo && !isNaN(parsedCustomReceiptNo) && parsedCustomReceiptNo > 0 ? parsedCustomReceiptNo : (lastBooking?.receiptNo || 0) + 1;
         const bookingDateOnlyStr = bookingDate ? typeof bookingDate === "string" && bookingDate.includes("T") ? bookingDate.split("T")[0] : typeof bookingDate === "string" ? bookingDate : new Date(bookingDate).toISOString().split("T")[0] : null;
         const refundDateOnlyStr = req.body.refundDate ? typeof req.body.refundDate === "string" && req.body.refundDate.includes("T") ? req.body.refundDate.split("T")[0] : typeof req.body.refundDate === "string" ? req.body.refundDate : new Date(req.body.refundDate).toISOString().split("T")[0] : null;
+        const requestedCreateStatusFinal = req.body.status || "Confirmed";
+        const shouldAutoPostCreate = calculatedNetAmount > 0 && requestedCreateStatusFinal !== "Cancelled" && requestedCreateStatusFinal !== "Refunded";
+        const createStatus = shouldAutoPostCreate ? "POSTED" : requestedCreateStatusFinal;
         let newBooking = await tx.hallBooking.create({
           data: {
             receiptNo,
@@ -602,7 +605,7 @@ var hall_bookings_default = makeHandler(async (req, res) => {
             bankAccountId: bankAccountId || null,
             chequeNumber: chequeNumber || null,
             chequeBankName: chequeBankName || null,
-            status: req.body.status || "Confirmed",
+            status: createStatus,
             remarks: remarks || null,
             createdById: req.user.id
           },
@@ -611,7 +614,7 @@ var hall_bookings_default = makeHandler(async (req, res) => {
             journalEntry: true
           }
         });
-        if (newBooking.status === "POSTED" && calculatedNetAmount > 0) {
+        if (shouldAutoPostCreate) {
           const lines = [];
           if (parsedReceivedAmount > 0) {
             lines.push({
@@ -828,9 +831,6 @@ var hall_bookings_default = makeHandler(async (req, res) => {
       return res.status(400).json({ error: { message: "Received Amount cannot exceed Net Amount", status: 400 } });
     }
     const calculatedRemainingAmount = Math.round((calculatedNetAmount - parsedReceivedAmount) * 100) / 100;
-    if (requestedUpdateStatus === "POSTED" && calculatedRemainingAmount > 0) {
-      return res.status(400).json({ error: { message: `Cannot set status to POSTED: Remaining amount must be 0 before posting to ledger. (Remaining: Rs. ${Math.round(calculatedRemainingAmount).toLocaleString()})`, status: 400 } });
-    }
     if ((paymentMethod === "BANK" || paymentMethod === "CHEQUE") && !bankAccountId) {
       return res.status(400).json({ error: { message: "Bank account is required for Bank/Cheque payment methods", status: 400 } });
     }
@@ -903,10 +903,10 @@ var hall_bookings_default = makeHandler(async (req, res) => {
         } else {
           debitAccountId = bankAccountId || null;
         }
-        const wasPosted = existingBooking.status === "POSTED" || Boolean(existingBooking.journalEntryId);
         let newJournalEntryId = null;
         const targetStatus = req.body.status || existingBooking.status;
-        if (wasPosted && debitAccountId && primaryHallId && targetStatus !== "Cancelled" && targetStatus !== "Refunded") {
+        const shouldAutoPost = Boolean(debitAccountId && primaryHallId && calculatedNetAmount > 0 && targetStatus !== "Cancelled" && targetStatus !== "Refunded");
+        if (shouldAutoPost) {
           const lines = [];
           if (parsedReceivedAmount > 0) {
             lines.push({
@@ -949,7 +949,7 @@ var hall_bookings_default = makeHandler(async (req, res) => {
             newJournalEntryId = postingResult.journalEntry.id;
           }
         }
-        const finalStatus = targetStatus === "Cancelled" || targetStatus === "Refunded" ? targetStatus : wasPosted && newJournalEntryId ? "POSTED" : "Confirmed";
+        const finalStatus = targetStatus === "Cancelled" || targetStatus === "Refunded" ? targetStatus : newJournalEntryId ? "POSTED" : "Confirmed";
         const bookingDateOnlyStr = bookingDate ? typeof bookingDate === "string" && bookingDate.includes("T") ? bookingDate.split("T")[0] : typeof bookingDate === "string" ? bookingDate : new Date(bookingDate).toISOString().split("T")[0] : null;
         const refundDateOnlyStr = req.body.refundDate ? typeof req.body.refundDate === "string" && req.body.refundDate.includes("T") ? req.body.refundDate.split("T")[0] : typeof req.body.refundDate === "string" ? req.body.refundDate : new Date(req.body.refundDate).toISOString().split("T")[0] : null;
         const parsedCustomReceiptNo = req.body.receiptNo ? parseInt(req.body.receiptNo, 10) : req.body.slipNo ? parseInt(req.body.slipNo, 10) : void 0;

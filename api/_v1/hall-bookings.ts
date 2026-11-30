@@ -489,7 +489,12 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     }
 
     // Action: Revert Booking from Ledger
+    // Reverting deletes the booking's journal entry, so it is restricted to
+    // Admin / Super Admin only.
     if (action === 'revert') {
+      if (!(await isAdminOrAbove(req))) {
+        return res.status(403).json({ error: { message: 'Forbidden: Only Admin or Super Admin can revert a posted hall booking', status: 403 } });
+      }
       const { id } = req.body;
       if (!id) return res.status(400).json({ error: { message: 'Booking ID is required', status: 400 } });
 
@@ -600,10 +605,6 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     }
 
     const calculatedRemainingAmount = Math.round((calculatedNetAmount - parsedReceivedAmount) * 100) / 100;
-
-    if (requestedCreateStatus === 'POSTED' && calculatedRemainingAmount > 0) {
-      return res.status(400).json({ error: { message: `Cannot set status to POSTED: Remaining amount must be 0 before posting to ledger. (Remaining: Rs. ${Math.round(calculatedRemainingAmount).toLocaleString()})`, status: 400 } });
-    }
 
     if ((paymentMethod === 'BANK' || paymentMethod === 'CHEQUE') && !bankAccountId) {
       return res.status(400).json({ error: { message: 'Bank account is required for Bank/Cheque payment methods', status: 400 } });
@@ -737,6 +738,14 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         ? (typeof req.body.refundDate === 'string' && req.body.refundDate.includes('T') ? req.body.refundDate.split('T')[0] : (typeof req.body.refundDate === 'string' ? req.body.refundDate : new Date(req.body.refundDate).toISOString().split('T')[0]))
         : null;
 
+      // Hall bookings are auto-posted to the ledger on save. Only an explicit
+      // Cancelled / Refunded status keeps the booking out of the ledger.
+      const requestedCreateStatusFinal = req.body.status || 'Confirmed';
+      const shouldAutoPostCreate = calculatedNetAmount > 0
+        && requestedCreateStatusFinal !== 'Cancelled'
+        && requestedCreateStatusFinal !== 'Refunded';
+      const createStatus = shouldAutoPostCreate ? 'POSTED' : requestedCreateStatusFinal;
+
       let newBooking = await tx.hallBooking.create({
         data: {
           receiptNo,
@@ -768,7 +777,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           bankAccountId: bankAccountId || null,
           chequeNumber: chequeNumber || null,
           chequeBankName: chequeBankName || null,
-          status: req.body.status || 'Confirmed',
+          status: createStatus,
           remarks: remarks || null,
           createdById: req.user!.id
         },
@@ -778,7 +787,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         }
       });
 
-      if (newBooking.status === 'POSTED' && calculatedNetAmount > 0) {
+      if (shouldAutoPostCreate) {
         const lines = [];
         if (parsedReceivedAmount > 0) {
           lines.push({
@@ -1046,10 +1055,6 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
     const calculatedRemainingAmount = Math.round((calculatedNetAmount - parsedReceivedAmount) * 100) / 100;
 
-    if (requestedUpdateStatus === 'POSTED' && calculatedRemainingAmount > 0) {
-      return res.status(400).json({ error: { message: `Cannot set status to POSTED: Remaining amount must be 0 before posting to ledger. (Remaining: Rs. ${Math.round(calculatedRemainingAmount).toLocaleString()})`, status: 400 } });
-    }
-
     if ((paymentMethod === 'BANK' || paymentMethod === 'CHEQUE') && !bankAccountId) {
       return res.status(400).json({ error: { message: 'Bank account is required for Bank/Cheque payment methods', status: 400 } });
     }
@@ -1133,11 +1138,15 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           debitAccountId = bankAccountId || null;
         }
 
-        const wasPosted = existingBooking.status === 'POSTED' || Boolean(existingBooking.journalEntryId);
         let newJournalEntryId: string | null = null;
         const targetStatus = req.body.status || existingBooking.status;
 
-        if (wasPosted && debitAccountId && primaryHallId && targetStatus !== 'Cancelled' && targetStatus !== 'Refunded') {
+        // Hall bookings are auto-posted to the ledger on save. Only an explicit
+        // Cancelled / Refunded status keeps the booking out of the ledger.
+        const shouldAutoPost = Boolean(debitAccountId && primaryHallId && calculatedNetAmount > 0
+          && targetStatus !== 'Cancelled' && targetStatus !== 'Refunded');
+
+        if (shouldAutoPost) {
           const lines: any[] = [];
 
           if (parsedReceivedAmount > 0) {
@@ -1187,7 +1196,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
         const finalStatus = targetStatus === 'Cancelled' || targetStatus === 'Refunded'
           ? targetStatus
-          : (wasPosted && newJournalEntryId ? 'POSTED' : 'Confirmed');
+          : (newJournalEntryId ? 'POSTED' : 'Confirmed');
 
         const bookingDateOnlyStr = bookingDate
           ? (typeof bookingDate === 'string' && bookingDate.includes('T') ? bookingDate.split('T')[0] : (typeof bookingDate === 'string' ? bookingDate : new Date(bookingDate).toISOString().split('T')[0]))

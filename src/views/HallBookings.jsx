@@ -168,6 +168,8 @@ export const HallBookings = () => {
   const { flatAccounts, fetchAccountsList } = useCoaStore();
   const { canEditOrDelete } = useAuthStore();
   const canPostToLedger = useAuthStore((s) => s.canPostToLedger);
+  // Reverting a posted booking deletes its journal entry — Admin / Super Admin only.
+  const isAdmin = useAuthStore((s) => s.isPrivileged);
   const [search, setSearch] = useState('');
   const [printItem, setPrintItem] = useState(null);
   const [glItem, setGlItem] = useState(null);
@@ -245,6 +247,10 @@ export const HallBookings = () => {
   };
 
   const handleRevert = async (id) => {
+    if (!isAdmin) {
+      showToast('Forbidden: Only Admin and Super Admin can revert a posted booking.', 'error');
+      return;
+    }
     const confirmed = await useConfirmStore.getState().showConfirm({
       type: 'warning',
       title: 'Revert Hall Booking?',
@@ -912,7 +918,7 @@ export const HallBookings = () => {
                               <CheckCircle2 className="w-3.5 h-3.5" /> Post
                             </button>
                           )}
-                          {booking.status === 'POSTED' && canPostToLedger && (
+                          {booking.status === 'POSTED' && isAdmin && (
                             <button
                               type="button"
                               onClick={() => handleRevert(booking.id)}
