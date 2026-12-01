@@ -4,19 +4,21 @@ import { useDashboardStore } from './dashboardStore';
 
 export const useLedgerStore = create((set, get) => ({
   ledgerData: null,
+  lastFilters: {},
   isLoading: false,
   error: null,
 
-  fetchLedger: async (filters = {}) => {
-    set({ isLoading: true, error: null });
+  fetchLedger: async (filters) => {
+    const activeFilters = filters !== undefined ? filters : get().lastFilters;
+    set({ isLoading: true, error: null, lastFilters: activeFilters });
     try {
       const queryParams = new URLSearchParams();
-      if (filters.startDate) queryParams.append('startDate', filters.startDate);
-      if (filters.endDate) queryParams.append('endDate', filters.endDate);
-      if (filters.accountId) queryParams.append('accountId', filters.accountId);
-      if (filters.glCode) queryParams.append('glCode', filters.glCode);
-      if (filters.page) queryParams.append('page', filters.page);
-      if (filters.limit) queryParams.append('limit', filters.limit);
+      if (activeFilters.startDate) queryParams.append('startDate', activeFilters.startDate);
+      if (activeFilters.endDate) queryParams.append('endDate', activeFilters.endDate);
+      if (activeFilters.accountId) queryParams.append('accountId', activeFilters.accountId);
+      if (activeFilters.glCode) queryParams.append('glCode', activeFilters.glCode);
+      if (activeFilters.page) queryParams.append('page', activeFilters.page);
+      if (activeFilters.limit) queryParams.append('limit', activeFilters.limit);
 
       const res = await api.get(`/api/v1/general-ledger?${queryParams.toString()}`);
       set({ ledgerData: res.data.data, isLoading: false });

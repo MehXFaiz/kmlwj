@@ -80,7 +80,7 @@ var stats_default = makeHandler(async (req, res) => {
   const totalEquityWithNetIncome = summaryResult.totalEquity;
   const isEquationBalanced = totalAssets === totalLiabilities + totalEquityWithNetIncome;
   const recentJournalsRaw = await prisma.journalEntry.findMany({
-    where: { isDeleted: false },
+    where: { status: "Posted", isDeleted: false },
     take: 8,
     orderBy: { postingDate: "desc" },
     include: {

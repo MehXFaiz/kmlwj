@@ -4,13 +4,15 @@ import { useDashboardStore } from './dashboardStore';
 
 export const useBankVoucherStore = create((set, get) => ({
   vouchers: [],
+  lastType: 'BP,CP,BT',
   loading: false,
   error: null,
 
-  fetchVouchers: async (type = 'BP,CP') => {
-    set({ loading: true, error: null });
+  fetchVouchers: async (type) => {
+    const effectiveType = type || get().lastType || 'BP,CP,BT';
+    set({ loading: true, error: null, lastType: effectiveType });
     try {
-      const res = await api.get(`/api/v1/journal-entries?type=${type}`);
+      const res = await api.get(`/api/v1/journal-entries?type=${effectiveType}`);
       const rawData = res.data?.data !== undefined ? res.data.data : res.data;
       const list = Array.isArray(rawData) ? rawData : [];
       set({ vouchers: list, loading: false });
@@ -24,8 +26,7 @@ export const useBankVoucherStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await api.post('/api/v1/journal-entries', voucherData);
-      const type = voucherData.voucherType || 'BP';
-      await get().fetchVouchers(type);
+      await get().fetchVouchers(get().lastType);
       set({ loading: false });
       useDashboardStore.getState().invalidateAll();
       return res.data;
@@ -39,7 +40,7 @@ export const useBankVoucherStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await api.patch('/api/v1/journal-entries', { id, status });
-      await get().fetchVouchers(type);
+      await get().fetchVouchers(type || get().lastType);
       set({ loading: false });
       useDashboardStore.getState().invalidateAll();
       return res.data;
@@ -53,7 +54,7 @@ export const useBankVoucherStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await api.put('/api/v1/journal-entries', { id, ...voucherData });
-      await get().fetchVouchers(type);
+      await get().fetchVouchers(type || get().lastType);
       set({ loading: false });
       useDashboardStore.getState().invalidateAll();
       return res.data;
@@ -67,7 +68,7 @@ export const useBankVoucherStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await api.delete(`/api/v1/journal-entries?id=${id}`);
-      await get().fetchVouchers(type);
+      await get().fetchVouchers(type || get().lastType);
       set({ loading: false });
       useDashboardStore.getState().invalidateAll();
       return res.data;
@@ -81,7 +82,7 @@ export const useBankVoucherStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await api.delete('/api/v1/journal-entries', { data: { ids } });
-      await get().fetchVouchers(type);
+      await get().fetchVouchers(type || get().lastType);
       set({ loading: false });
       useDashboardStore.getState().invalidateAll();
       return res.data;

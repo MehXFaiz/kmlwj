@@ -5,6 +5,7 @@ import { useDashboardStore } from './dashboardStore';
 export const useAddIncomeStore = create((set, get) => ({
   categories: [],
   records: [],
+  lastParams: {},
   pagination: { total: 0, page: 1, limit: 50, totalPages: 1 },
   loading: false,
   categoriesLoading: false,
@@ -38,10 +39,11 @@ export const useAddIncomeStore = create((set, get) => ({
     return res;
   },
 
-  fetchRecords: async (params = {}) => {
-    set({ loading: true, error: null });
+  fetchRecords: async (params) => {
+    const activeParams = params !== undefined ? params : get().lastParams;
+    set({ loading: true, error: null, lastParams: activeParams });
     try {
-      const res = await addIncomeService.getRecords(params);
+      const res = await addIncomeService.getRecords(activeParams);
       set({
         records: res.data || [],
         pagination: res.pagination || { total: (res.data || []).length, page: 1, limit: 50, totalPages: 1 },

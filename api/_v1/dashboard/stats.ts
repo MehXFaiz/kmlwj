@@ -110,7 +110,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
   // Recent posted transactions
   const recentJournalsRaw = await prisma.journalEntry.findMany({
-    where: { isDeleted: false },
+    where: { status: 'Posted', isDeleted: false },
     take: 8,
     orderBy: { postingDate: 'desc' },
     include: {
