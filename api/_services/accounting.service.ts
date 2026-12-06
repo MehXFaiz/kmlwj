@@ -1591,6 +1591,30 @@ export class AccountingService {
           subName: 'ELECTRICITY BILL SADAYA HALL',
           subDesc: 'Electricity bill Sadaya Hall expense',
         },
+        {
+          parentCode: '4210100',
+          parentName: 'SADAYA ACADEMY',
+          parentDesc: 'Sadaya Academy expenses',
+          subCode: '4210101',
+          subName: 'WATER LINE REPAIR',
+          subDesc: 'Sadaya Academy water line repair expense',
+        },
+        {
+          parentCode: '4210100',
+          parentName: 'SADAYA ACADEMY',
+          parentDesc: 'Sadaya Academy expenses',
+          subCode: '4210102',
+          subName: 'SADAYA MEDICAL CENTER',
+          subDesc: 'Sadaya Medical Center expense',
+        },
+        {
+          parentCode: '4210100',
+          parentName: 'SADAYA ACADEMY',
+          parentDesc: 'Sadaya Academy expenses',
+          subCode: '4210103',
+          subName: 'DAILY WAGES',
+          subDesc: 'Sadaya Academy daily wages expense',
+        },
       ];
 
       for (const item of requiredCategories) {
