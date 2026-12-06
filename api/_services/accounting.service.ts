@@ -1626,6 +1626,9 @@ export class AccountingService {
           parentCode: '4220100',
           parentName: 'CLEANING AND SANITATION',
           parentDesc: 'Cleaning and sanitation expenses',
+          subCode: '4220101',
+          subName: 'CLEANING AND SANITATION',
+          subDesc: 'Cleaning and sanitation expense',
         },
       ];
 
