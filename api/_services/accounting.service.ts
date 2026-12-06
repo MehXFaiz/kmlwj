@@ -1630,6 +1630,14 @@ export class AccountingService {
           subName: 'CLEANING AND SANITATION',
           subDesc: 'Cleaning and sanitation expense',
         },
+        {
+          parentCode: '4230100',
+          parentName: 'FIRE & SAFETY',
+          parentDesc: 'Fire and safety expenses',
+          subCode: '4230101',
+          subName: 'FIRE & SAFETY',
+          subDesc: 'Fire and safety expense',
+        },
       ];
 
       for (const item of requiredCategories) {
