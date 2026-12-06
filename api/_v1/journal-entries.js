@@ -29,10 +29,11 @@ var journal_entries_default = makeHandler(async (req, res) => {
     }
   }
   if (method === "GET") {
-    const { subsidiary, limit = "100", page = "1", type } = req.query;
+    const { subsidiary, limit = "all", page = "1", type } = req.query;
+    const fetchAll = String(limit).toLowerCase() === "all" || String(limit) === "0";
     const pageNum = parseInt(page) || 1;
-    const limitNum = parseInt(limit) || 100;
-    const skip = (pageNum - 1) * limitNum;
+    const limitNum = fetchAll ? void 0 : parseInt(limit) || 100;
+    const skip = fetchAll || !limitNum ? void 0 : (pageNum - 1) * limitNum;
     const whereClause = { ...getDeletedFilter(req.query) };
     if (subsidiary && subsidiary !== "Global") {
       whereClause.subsidiary = subsidiary;
@@ -63,8 +64,8 @@ var journal_entries_default = makeHandler(async (req, res) => {
           }
         },
         orderBy: { createdAt: "desc" },
-        skip,
-        take: limitNum
+        ...skip !== void 0 ? { skip } : {},
+        ...limitNum !== void 0 ? { take: limitNum } : {}
       }),
       prisma.journalEntry.count({ where: whereClause })
     ]);
@@ -93,7 +94,7 @@ var journal_entries_default = makeHandler(async (req, res) => {
         credit: line.credit
       }))
     }));
-    return res.status(200).json({ status: 200, data: formatted, meta: { total, page: pageNum, limit: limitNum } });
+    return res.status(200).json({ status: 200, data: formatted, meta: { total, page: pageNum, limit: fetchAll ? total : limitNum } });
   }
   if (method === "POST") {
     const { voucherNo, postingDate, subsidiary, reference, description, status = "Draft", lines, voucherType = "JV" } = req.body;

@@ -16,7 +16,7 @@ export const useJournalStore = create((set, get) => ({
   isLoading: false,
   error: null,
 
-  fetchJournals: async (subsidiary = 'Global', page = 1, limit = 100) => {
+  fetchJournals: async (subsidiary = 'Global', page = 1, limit = 'all') => {
     set({ isLoading: true, error: null });
     try {
       const res = await api.get(`/api/v1/journal-entries?subsidiary=${subsidiary}&page=${page}&limit=${limit}`);

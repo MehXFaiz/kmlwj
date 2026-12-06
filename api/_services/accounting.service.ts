@@ -1638,6 +1638,30 @@ export class AccountingService {
           subName: 'FIRE & SAFETY',
           subDesc: 'Fire and safety expense',
         },
+        {
+          parentCode: '4240100',
+          parentName: 'OFFICE SUPPLIES',
+          parentDesc: 'Office supplies expenses',
+          subCode: '4240101',
+          subName: 'OFFICE SUPPLIES',
+          subDesc: 'Office supplies expense',
+        },
+        {
+          parentCode: '4040100',
+          parentName: 'REPAIR AND MAINTENANCE',
+          parentDesc: 'Repair and maintenance expenses',
+          subCode: '4040105',
+          subName: 'GARDENING MAINTENANCE',
+          subDesc: 'Gardening maintenance expense',
+        },
+        {
+          parentCode: '4250100',
+          parentName: 'HALL BOOKING REFUND',
+          parentDesc: 'Hall booking refund expenses',
+          subCode: '4250101',
+          subName: 'HALL BOOKING REFUND',
+          subDesc: 'Hall booking refund expense',
+        },
       ];
 
       for (const item of requiredCategories) {
