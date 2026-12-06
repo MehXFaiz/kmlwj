@@ -1542,7 +1542,14 @@ export class AccountingService {
       const mainExpense = await tx.account.findUnique({ where: { glCode: '4000000' } });
       if (!mainExpense) return;
 
-      const requiredCategories = [
+      const requiredCategories: Array<{
+        parentCode: string;
+        parentName: string;
+        parentDesc: string;
+        subCode?: string;
+        subName?: string;
+        subDesc?: string;
+      }> = [
         {
           parentCode: '4170100',
           parentName: 'LOYALTY',
@@ -1615,6 +1622,11 @@ export class AccountingService {
           subName: 'DAILY WAGES',
           subDesc: 'Sadaya Academy daily wages expense',
         },
+        {
+          parentCode: '4220100',
+          parentName: 'CLEANING AND SANITATION',
+          parentDesc: 'Cleaning and sanitation expenses',
+        },
       ];
 
       for (const item of requiredCategories) {
@@ -1645,6 +1657,8 @@ export class AccountingService {
             isDeleted: false,
           },
         });
+
+        if (!item.subCode || !item.subName) continue;
 
         const subAcc = await tx.account.upsert({
           where: { glCode: item.subCode },
