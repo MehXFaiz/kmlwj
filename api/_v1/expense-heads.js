@@ -6,6 +6,69 @@ import { loadPermissions } from "../_services/permission.service.js";
 import { PERMS } from "../_constants/permissions.js";
 import { isSuperAdmin, getDeletedFilter } from "../_utils/soft-delete.js";
 import { AccountingService } from "../_services/accounting.service.js";
+async function ensureExpenseParentAccount(tx, categoryName) {
+  const cleanCategory = categoryName.trim().toUpperCase();
+  const mainExpense = await tx.account.findFirst({
+    where: { glCode: "4000000", isDeleted: false }
+  });
+  if (!mainExpense) {
+    throw new Error("Main EXPENSES account (4000000) was not found");
+  }
+  let parentAcc = await tx.account.findFirst({
+    where: {
+      accountLevel: "PARENT",
+      isDeleted: false,
+      parentId: mainExpense.id,
+      accountName: { equals: cleanCategory, mode: "insensitive" }
+    }
+  });
+  if (!parentAcc && mainExpense) {
+    const allExpenseAccounts = await tx.account.findMany({
+      where: { glCode: { startsWith: "4" } },
+      select: { glCode: true }
+    });
+    const usedCodes = new Set(allExpenseAccounts.map((a) => a.glCode));
+    let prefix = 401;
+    for (const a of allExpenseAccounts) {
+      if (/^4\d{2}0100$/.test(a.glCode)) {
+        const p = parseInt(a.glCode.slice(0, 3), 10);
+        if (p >= prefix && p < 499) prefix = p + 1;
+      }
+    }
+    let nextParentCode = `${prefix}0100`;
+    while (usedCodes.has(nextParentCode) && prefix < 499) {
+      prefix += 1;
+      nextParentCode = `${prefix}0100`;
+    }
+    parentAcc = await tx.account.create({
+      data: {
+        glCode: nextParentCode,
+        accountName: cleanCategory,
+        accountLevel: "PARENT",
+        parentId: mainExpense.id,
+        accountTypeId: mainExpense.accountTypeId,
+        detailType: "Header",
+        description: `${cleanCategory} expenses`,
+        currency: "PKR",
+        subsidiary: ["Global"],
+        initialBalance: 0,
+        currentBalance: 0,
+        isLocked: false,
+        isSystemDefined: false,
+        isDeleted: false
+      }
+    });
+  }
+  return { parentAcc, mainExpense, cleanCategory };
+}
+async function canCreateExpenseHead(userId, userPerms) {
+  if (userPerms.has(PERMS.MANAGE_EXPENSE_HEADS)) return true;
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: { select: { name: true } } }
+  });
+  return user?.role?.name.toLowerCase().includes("accountant") === true;
+}
 var expense_heads_default = makeHandler(async (req, res) => {
   const authenticated = await verifyAuth(req, res);
   if (!authenticated || !req.user) return;
@@ -46,23 +109,63 @@ var expense_heads_default = makeHandler(async (req, res) => {
     }
   }
   if (method === "POST") {
-    if (!checkPerm(PERMS.MANAGE_EXPENSE_HEADS)) {
+    if (!await canCreateExpenseHead(req.user.id, userPerms)) {
       return res.status(403).json({ error: { message: "Forbidden: Insufficient permissions", status: 403 } });
     }
     const { name, category, accountId, isActive } = req.body;
     if (!name || !category) {
       return res.status(400).json({ error: { message: "Name and Category are required", status: 400 } });
     }
-    const newHead = await prisma.expenseHead.create({
-      data: {
-        name,
-        category,
-        accountId: accountId || null,
-        isActive: isActive !== void 0 ? isActive : true
-      },
-      include: {
-        account: true
+    const cleanName = String(name).trim();
+    if (!cleanName || !String(category).trim()) {
+      return res.status(400).json({ error: { message: "Name and Category are required", status: 400 } });
+    }
+    const newHead = await prisma.$transaction(async (tx) => {
+      const { parentAcc, mainExpense, cleanCategory } = await ensureExpenseParentAccount(tx, String(category));
+      let resolvedAccountId = accountId || null;
+      if (!resolvedAccountId && parentAcc) {
+        const basePrefix = parentAcc.glCode.slice(0, 5);
+        const siblingAccounts = await tx.account.findMany({
+          where: {
+            OR: [
+              { parentId: parentAcc.id },
+              { glCode: { startsWith: basePrefix } }
+            ]
+          },
+          select: { glCode: true }
+        });
+        const usedSiblingCodes = new Set(siblingAccounts.map((a) => a.glCode));
+        let nextNum = parseInt(parentAcc.glCode, 10) + 1;
+        while (usedSiblingCodes.has(String(nextNum))) nextNum += 1;
+        const subAcc = await tx.account.create({
+          data: {
+            glCode: String(nextNum),
+            accountName: cleanName,
+            accountLevel: "SUBSIDIARY",
+            parentId: parentAcc.id,
+            accountTypeId: parentAcc.accountTypeId || mainExpense?.accountTypeId || null,
+            detailType: "Expense",
+            description: `${cleanName} expense`,
+            currency: "PKR",
+            subsidiary: ["Global"],
+            initialBalance: 0,
+            currentBalance: 0,
+            isLocked: false,
+            isSystemDefined: false,
+            isDeleted: false
+          }
+        });
+        resolvedAccountId = subAcc.id;
       }
+      return tx.expenseHead.create({
+        data: {
+          name: cleanName,
+          category: parentAcc ? parentAcc.accountName : cleanCategory,
+          accountId: resolvedAccountId,
+          isActive: isActive !== void 0 ? isActive : true
+        },
+        include: { account: true }
+      });
     });
     await logAudit(req.user.id, "Create Expense Head", "EXPENSE", null, newHead, req.headers["x-forwarded-for"], req.headers["user-agent"]);
     return res.status(201).json({ status: 201, data: newHead });

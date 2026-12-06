@@ -36,9 +36,8 @@ const nullsToEmpty = (obj) =>
 
 /* ─── Modal ─── */
 function ExpenseHeadModal({ isOpen, onClose, onSave, initial, accounts, parentCategories = [] }) {
-  const defaultCat = parentCategories[0]?.name || 'SALARIES AND OTHER BENEFITS';
   const [form, setForm] = useState(
-    initial ? nullsToEmpty(initial) : { name: '', category: defaultCat, accountId: '', isActive: true }
+    initial ? nullsToEmpty(initial) : { name: '', category: parentCategories[0]?.name || '', accountId: '', isActive: true }
   );
   const [isNewParent, setIsNewParent] = useState(false);
   const [newParentName, setNewParentName] = useState('');
@@ -47,7 +46,7 @@ function ExpenseHeadModal({ isOpen, onClose, onSave, initial, accounts, parentCa
     setIsNewParent(false);
     setNewParentName('');
     if (initial) setForm(nullsToEmpty(initial));
-    else setForm({ name: '', category: parentCategories[0]?.name || 'SALARIES AND OTHER BENEFITS', accountId: '', isActive: true });
+    else setForm({ name: '', category: parentCategories[0]?.name || '', accountId: '', isActive: true });
   }, [initial, isOpen, parentCategories]);
 
   if (!isOpen) return null;
@@ -61,7 +60,16 @@ function ExpenseHeadModal({ isOpen, onClose, onSave, initial, accounts, parentCa
       showToast('Name should only contain letters, numbers, spaces, hyphens, and dots (3-50 chars)', 'warning');
       return;
     }
-    onSave({ ...form });
+    const category = isNewParent ? newParentName.trim() : form.category;
+    if (!category) {
+      showToast('Parent category name is required', 'warning');
+      return;
+    }
+    if (isNewParent && !/^[a-zA-Z0-9\s.-]{3,50}$/.test(category)) {
+      showToast('Parent name should only contain letters, numbers, spaces, hyphens, and dots (3-50 chars)', 'warning');
+      return;
+    }
+    onSave({ ...form, category });
   };
 
   return (
@@ -115,6 +123,7 @@ function ExpenseHeadModal({ isOpen, onClose, onSave, initial, accounts, parentCa
             ) : (
               <select value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-sm text-slate-100 focus:outline-none focus:border-red-600/50 transition-all font-medium">
+                <option value="">-- Select Parent Category --</option>
                 {parentCategories.map(c => (
                   <option key={c.id || c.name} value={c.name}>{c.code ? `${c.code} - ${c.name}` : c.name}</option>
                 ))}
@@ -144,7 +153,7 @@ function ExpenseHeadModal({ isOpen, onClose, onSave, initial, accounts, parentCa
 
         <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 px-4 sm:px-6 py-4 border-t border-slate-800 shrink-0">
           <button onClick={onClose} className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold border border-slate-700 transition-colors">Cancel</button>
-          <button onClick={handleSave} disabled={!form.name.trim()}
+          <button onClick={handleSave} disabled={!form.name.trim() || (isNewParent ? !newParentName.trim() : !form.category)}
             className="px-5 py-2.5 rounded-xl bg-red-700 hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold transition-all shadow-lg shadow-red-900/40 active:scale-95">
             {initial ? 'Save Changes' : 'Create Expense Head'}
           </button>
@@ -162,6 +171,9 @@ const STATUS_COLORS = {
 export const ExpenseHeads = () => {
   const { heads, fetchHeads, addHead, updateHead, deleteHead } = useExpenseStore();
   const canEditOrDelete = useAuthStore((s) => s.canEditOrDelete);
+  const role = useAuthStore((s) => s.role);
+  const isPrivileged = useAuthStore((s) => s.isPrivileged);
+  const canCreateExpenseHead = isPrivileged || String(role || '').toLowerCase().includes('accountant');
   const { flatAccounts, fetchAccountsList } = useCoaStore();
   
   const [search, setSearch] = useState('');
@@ -230,6 +242,7 @@ export const ExpenseHeads = () => {
         await updateHead(editItem.id, data);
       } else {
         await addHead(data);
+        await fetchAccountsList();
       }
       setEditItem(null);
       setModalOpen(false);
@@ -327,10 +340,12 @@ export const ExpenseHeads = () => {
           <button className="flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900/60 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-all text-xs font-semibold flex-1 sm:flex-none">
             <Download className="h-3.5 w-3.5" /> Export
           </button>
+          {canCreateExpenseHead && (
           <button onClick={() => { setEditItem(null); setModalOpen(true); }}
             className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-red-700 hover:bg-red-600 text-white text-xs font-bold shadow-lg shadow-red-900/40 transition-all flex-1 sm:flex-none">
             <Plus className="h-4 w-4" /> New Expense Head
           </button>
+          )}
         </div>
       </div>
 
@@ -362,7 +377,9 @@ export const ExpenseHeads = () => {
       <div className="rounded-xl border border-slate-800/70 bg-slate-900/50 overflow-hidden">
         <MobileOnly className="p-3 space-y-3">
           {filtered.length === 0 ? (
-            <p className="py-8 text-center text-slate-500 text-sm">No expense heads found. <button onClick={() => setModalOpen(true)} className="text-red-400 hover:underline ml-1">Add one?</button></p>
+            <p className="py-8 text-center text-slate-500 text-sm">
+              No expense heads found. {canCreateExpenseHead && <button onClick={() => { setEditItem(null); setModalOpen(true); }} className="text-red-400 hover:underline ml-1">Add one?</button>}
+            </p>
           ) : filtered.map((h, i) => {
             const sc = STATUS_COLORS[h.isActive] || STATUS_COLORS[false];
             return (
@@ -423,7 +440,7 @@ export const ExpenseHeads = () => {
             <tbody className="divide-y divide-slate-800/50">
               {filtered.length === 0 ? (
                 <tr><td colSpan={5} className="py-16 text-center text-slate-500 text-sm">
-                  No expense heads found. <button onClick={() => setModalOpen(true)} className="text-red-400 hover:underline ml-1">Add one?</button>
+                  No expense heads found. {canCreateExpenseHead && <button onClick={() => { setEditItem(null); setModalOpen(true); }} className="text-red-400 hover:underline ml-1">Add one?</button>}
                 </td></tr>
               ) : filtered.map((h, i) => {
                 const sc = STATUS_COLORS[h.isActive] || STATUS_COLORS[false];

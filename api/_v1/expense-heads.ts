@@ -17,11 +17,15 @@ async function ensureExpenseParentAccount(tx: any, categoryName: string) {
   const mainExpense = await tx.account.findFirst({
     where: { glCode: '4000000', isDeleted: false },
   });
+  if (!mainExpense) {
+    throw new Error('Main EXPENSES account (4000000) was not found');
+  }
 
   let parentAcc = await tx.account.findFirst({
     where: {
       accountLevel: 'PARENT',
       isDeleted: false,
+      parentId: mainExpense.id,
       accountName: { equals: cleanCategory, mode: 'insensitive' },
     },
   });
@@ -66,6 +70,16 @@ async function ensureExpenseParentAccount(tx: any, categoryName: string) {
   }
 
   return { parentAcc, mainExpense, cleanCategory };
+}
+
+async function canCreateExpenseHead(userId: string, userPerms: Set<string>) {
+  if (userPerms.has(PERMS.MANAGE_EXPENSE_HEADS)) return true;
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: { select: { name: true } } },
+  });
+  return user?.role?.name.toLowerCase().includes('accountant') === true;
 }
 
 export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse) => {
@@ -113,7 +127,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
   }
 
   if (method === 'POST') {
-    if (!checkPerm(PERMS.MANAGE_EXPENSE_HEADS)) {
+    if (!await canCreateExpenseHead(req.user.id, userPerms)) {
       return res.status(403).json({ error: { message: 'Forbidden: Insufficient permissions', status: 403 } });
     }
 
