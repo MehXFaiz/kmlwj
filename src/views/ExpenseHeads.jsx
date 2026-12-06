@@ -40,8 +40,12 @@ function ExpenseHeadModal({ isOpen, onClose, onSave, initial, accounts, parentCa
   const [form, setForm] = useState(
     initial ? nullsToEmpty(initial) : { name: '', category: defaultCat, accountId: '', isActive: true }
   );
-  
+  const [isNewParent, setIsNewParent] = useState(false);
+  const [newParentName, setNewParentName] = useState('');
+
   useEffect(() => {
+    setIsNewParent(false);
+    setNewParentName('');
     if (initial) setForm(nullsToEmpty(initial));
     else setForm({ name: '', category: parentCategories[0]?.name || 'SALARIES AND OTHER BENEFITS', accountId: '', isActive: true });
   }, [initial, isOpen, parentCategories]);
@@ -88,13 +92,34 @@ function ExpenseHeadModal({ isOpen, onClose, onSave, initial, accounts, parentCa
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-400 mb-1.5">Parent Category *</label>
-            <select value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-sm text-slate-100 focus:outline-none focus:border-red-600/50 transition-all font-medium">
-              {parentCategories.map(c => (
-                <option key={c.id || c.name} value={c.name}>{c.code ? `${c.code} - ${c.name}` : c.name}</option>
-              ))}
-            </select>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-semibold text-slate-400">Parent Category *</label>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsNewParent(v => !v);
+                  setNewParentName('');
+                }}
+                className="text-[11px] font-semibold text-red-400 hover:text-red-300 transition-colors"
+              >
+                {isNewParent ? 'Select Existing Parent' : '+ Add New Parent'}
+              </button>
+            </div>
+            {isNewParent ? (
+              <input
+                value={newParentName}
+                onChange={e => setNewParentName(e.target.value)}
+                placeholder="e.g. SADAYA ACADEMY"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-red-600/50 transition-all font-medium uppercase"
+              />
+            ) : (
+              <select value={form.category} onChange={e => setForm(f => ({ ...f, category: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-sm text-slate-100 focus:outline-none focus:border-red-600/50 transition-all font-medium">
+                {parentCategories.map(c => (
+                  <option key={c.id || c.name} value={c.name}>{c.code ? `${c.code} - ${c.name}` : c.name}</option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div>
