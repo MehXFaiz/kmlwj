@@ -1662,6 +1662,14 @@ export class AccountingService {
           subName: 'HALL BOOKING REFUND',
           subDesc: 'Hall booking refund expense',
         },
+        {
+          parentCode: '4260100',
+          parentName: 'K-E BILL',
+          parentDesc: 'K-E Bill expenses',
+          subCode: '4260101',
+          subName: 'K-E BILL',
+          subDesc: 'K-E Bill expense',
+        },
       ];
 
       for (const item of requiredCategories) {
