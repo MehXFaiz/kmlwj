@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { DateInput } from '../components/ui/DateInput';
 import { useSimpleExpenseStore } from '../store/simpleExpenseStore';
 import { useExpenseStore } from '../store/expenseStore';
@@ -6,7 +6,7 @@ import { useCoaStore } from '../store/coaStore';
 import { useAuthStore } from '../store/authStore';
 import { useJournalStore, calculateAccountBalances } from '../store/journalStore';
 import { showToast } from '../components/ui/Toast';
-import { MinusCircle, Search, X, CheckCircle2, TrendingDown, Building2, Banknote, Edit, Trash2, Printer } from 'lucide-react';
+import { MinusCircle, Search, X, CheckCircle2, TrendingDown, Building2, Banknote, Edit, Trash2, Printer, Upload, Download } from 'lucide-react';
 import { useConfirm } from '../components/ui/ConfirmationModal';
 import { paymentMethodLabel } from '../constants/paymentMethods';
 import { VoucherSlipModal } from '../components/common/VoucherSlipModal';
@@ -15,6 +15,51 @@ import { PhoneInput } from '../components/ui/PhoneInput';
 import { CNICInput } from '../components/ui/CNICInput';
 import { formatDateDDMMYYYY, getLocalDateString, formatDateToInput } from '../utils/dateUtils';
 import { isGenuineBankAccount } from '../utils/accountFilters';
+import * as XLSX from 'xlsx';
+
+const getImportValue = (row, keys) => {
+  const entries = Object.entries(row || {});
+  for (const key of keys) {
+    const match = entries.find(([name]) => name.trim().toLowerCase() === key.toLowerCase());
+    if (match && match[1] !== undefined && match[1] !== null && String(match[1]).trim() !== '') {
+      return match[1];
+    }
+  }
+  return '';
+};
+
+const parseExpenseImportDate = (value) => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+  }
+  if (typeof value === 'number') {
+    const parsed = XLSX.SSF.parse_date_code(value);
+    if (!parsed?.y || !parsed?.m || !parsed?.d) return '';
+    return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
+  }
+  const text = String(value || '').trim();
+  if (!text) return '';
+  const dmy = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    let year = Number(dmy[3]);
+    if (year < 100) year += 2000;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+};
+
+const normalizeImportText = (value) => String(value || '').trim().toLowerCase();
+
+const EXPENSE_EXPORT_COLUMNS = [
+  'Date', 'Slip #', 'Expense Head', 'Paid To', 'Description',
+  'Payment Method', 'Bank Account', 'Reference', 'Amount'
+];
 
 function ExpenseModal({ isOpen, onClose, onSave, expenseHeads, accounts, editingExpense, expenses }) {
   const { journals } = useJournalStore();
@@ -478,6 +523,8 @@ export const Expenses = () => {
   const [editingExpense, setEditingExpense] = useState(null);
   const [printExpense, setPrintExpense] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [isImporting, setIsImporting] = useState(false);
+  const importInputRef = useRef(null);
 
   useEffect(() => {
     fetchExpenses();
@@ -492,6 +539,133 @@ export const Expenses = () => {
     exp.reference?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const handleExport = () => {
+    const rows = filteredExpenses.map(expense => {
+      const bankAccount = accounts.find(account => account.id === expense.bankAccountId);
+      const slipNo = resolveVoucherRecipientDetails(expense).slipNo;
+      return {
+        Date: expense.date ? String(expense.date).slice(0, 10) : '',
+        'Slip #': slipNo === '-' ? '' : slipNo,
+        'Expense Head': expense.expenseHead?.name || '',
+        'Paid To': expense.paidTo || '',
+        Description: String(expense.description || '').replace(/\|?\s*SLIP\s*#\s*:?\s*[^|]+/gi, '').trim(),
+        'Payment Method': expense.paymentMethod || '',
+        'Bank Account': bankAccount ? `${bankAccount.code || ''} ${bankAccount.name || ''}`.trim() : '',
+        Reference: String(expense.reference || '').replace(/\|?\s*SLIP\s*#\s*:?\s*[^|]+/gi, '').trim(),
+        Amount: Number(expense.amount || 0),
+      };
+    });
+    const worksheet = rows.length
+      ? XLSX.utils.json_to_sheet(rows, { header: EXPENSE_EXPORT_COLUMNS })
+      : XLSX.utils.aoa_to_sheet([EXPENSE_EXPORT_COLUMNS]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Expenses');
+    XLSX.writeFile(workbook, `Expenses_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    showToast(rows.length ? 'Exported expenses to Excel' : 'Downloaded an empty expense template', 'success');
+  };
+
+  const handleImport = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setIsImporting(true);
+    try {
+      if (expenseHeads.length === 0) await fetchHeads();
+      if (accounts.length === 0) await fetchAccounts();
+      const currentHeads = useExpenseStore.getState().heads || [];
+      const currentAccounts = useCoaStore.getState().accounts || [];
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (!firstSheet) throw new Error('The selected workbook does not contain a worksheet.');
+      const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+      if (rows.length === 0) {
+        showToast('The selected sheet has no expense rows to import.', 'warning');
+        return;
+      }
+
+      const findHead = (rawValue) => {
+        const target = normalizeImportText(rawValue);
+        if (!target) return null;
+        return currentHeads.find(head => head.isActive && [
+          head.name,
+          head.account?.glCode,
+          head.account?.accountName,
+        ].some(value => normalizeImportText(value) === target)) || null;
+      };
+      const findBankAccount = (rawValue) => {
+        const target = normalizeImportText(rawValue);
+        if (!target) return null;
+        return currentAccounts.find(account =>
+          isGenuineBankAccount(account) &&
+          [account.code, account.glCode, account.name, account.accountName,
+            `${account.code || account.glCode || ''} ${account.name || account.accountName || ''}`]
+            .some(value => normalizeImportText(value) === target)
+        ) || null;
+      };
+
+      let imported = 0;
+      let skipped = 0;
+      let firstFailure = '';
+      for (const [index, row] of rows.entries()) {
+        const date = parseExpenseImportDate(getImportValue(row, ['Date', 'Expense Date']));
+        const amountText = String(getImportValue(row, ['Amount', 'Amount (PKR)'])).replace(/[^0-9.-]/g, '');
+        const amount = Number(amountText);
+        const head = findHead(getImportValue(row, ['Expense Head', 'Expense Head Name', 'Account']));
+        const methodRaw = normalizeImportText(getImportValue(row, ['Payment Method', 'Method']));
+        const methodAliases = {
+          cash: 'CASH',
+          'cash in hand': 'CASH',
+          bank: 'BANK',
+          'bank transfer': 'BANK',
+        };
+        const paymentMethod = methodAliases[methodRaw];
+        const bankAccount = paymentMethod === 'BANK'
+          ? findBankAccount(getImportValue(row, ['Bank Account', 'Bank Account Name']))
+          : null;
+        const slipNo = String(getImportValue(row, ['Slip #', 'Slip No', 'Slip Number'])).trim();
+        const plainReference = String(getImportValue(row, ['Reference', 'Transaction Reference'])).trim()
+          .replace(/\|?\s*SLIP\s*#\s*:?\s*[^|]+/gi, '').trim();
+        const reference = [slipNo && `SLIP # ${slipNo}`, plainReference].filter(Boolean).join(' | ');
+
+        if (!date || !Number.isFinite(amount) || amount <= 0 || !head || !paymentMethod ||
+            (paymentMethod === 'BANK' && !bankAccount) || reference.length > 100) {
+          skipped += 1;
+          firstFailure ||= `Row ${index + 2} has a missing or unmatched date, amount, expense head, payment method, bank account, or reference.`;
+          continue;
+        }
+
+        const description = String(getImportValue(row, ['Description', 'Particulars'])).trim()
+          .replace(/\|?\s*SLIP\s*#\s*:?\s*[^|]+/gi, '').trim();
+        const importedExpense = await createExpense({
+          date,
+          expenseHeadId: head.id,
+          paidTo: String(getImportValue(row, ['Paid To', 'Payee'])).trim(),
+          description,
+          amount,
+          paymentMethod,
+          bankAccountId: bankAccount?.id || '',
+          reference,
+        });
+        if (importedExpense) {
+          imported += 1;
+        } else {
+          skipped += 1;
+          firstFailure ||= `Row ${index + 2}: ${useSimpleExpenseStore.getState().error || 'Could not save this expense.'}`;
+        }
+      }
+
+      showToast(
+        `Imported ${imported} expense(s); skipped ${skipped} row(s).${firstFailure ? ` ${firstFailure}` : ''}`,
+        skipped ? 'warning' : 'success'
+      );
+    } catch (error) {
+      showToast(error.message || 'Failed to import expenses', 'error');
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-10">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -499,9 +673,20 @@ export const Expenses = () => {
           <h2 className="text-xl sm:text-2xl font-extrabold text-slate-100 tracking-tight">Expense Payments</h2>
           <p className="text-xs text-slate-500 mt-1">Manage direct business expenses and cash outflows</p>
         </div>
-        <button onClick={() => { setEditingExpense(null); setIsModalOpen(true); }} className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 transition-all active:scale-95">
-          <MinusCircle className="h-4 w-4" /> Add Expense
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input ref={importInputRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
+          <button type="button" onClick={() => importInputRef.current?.click()} disabled={isImporting}
+            className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold border border-slate-700 transition-all disabled:opacity-50">
+            <Upload className="h-4 w-4" /> {isImporting ? 'Importing...' : 'Import Excel'}
+          </button>
+          <button type="button" onClick={handleExport}
+            className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold border border-slate-700 transition-all">
+            <Download className="h-4 w-4" /> Export Excel
+          </button>
+          <button onClick={() => { setEditingExpense(null); setIsModalOpen(true); }} className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 transition-all active:scale-95">
+            <MinusCircle className="h-4 w-4" /> Add Expense
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">

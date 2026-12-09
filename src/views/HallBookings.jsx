@@ -52,18 +52,15 @@ const formatHallName = (booking) => {
   return list.length > 0 ? list.join(', ') : 'N/A';
 };
 
-// Income contribution of a booking for the currently filtered hall.
-// A booking that spans multiple halls must only contribute the filtered hall's
-// share (its own portion), never the whole booking amount for every hall.
-const getBookingHallIncome = (booking, hallFilterId) => {
-  const net = Number(booking?.netAmount ?? ((booking?.hallCharges ?? booking?.amount ?? 0) - (booking?.discount || 0))) || 0;
-  if (!hallFilterId) return net;
-
+// Split legacy multi-hall records proportionally when a single hall is selected.
+const getBookingHallAmount = (booking, hallFilterId, amount) => {
+  const total = Number(amount) || 0;
+  if (!hallFilterId) return total;
   const bookingHallIds = Array.from(new Set([
     ...(Array.isArray(booking.hallIds) ? booking.hallIds : []),
     booking.hallId,
   ].filter(Boolean).map(String)));
-  if (bookingHallIds.length <= 1) return net;
+  if (bookingHallIds.length <= 1) return total;
 
   const details = Array.isArray(booking.hallDetails) ? booking.hallDetails : [];
   const totalCharges = details.reduce((s, d) => s + Number(d?.charges ?? d?.amount ?? 0), 0);
@@ -71,10 +68,15 @@ const getBookingHallIncome = (booking, hallFilterId) => {
     const match = details.find(d => String(d?.hallId) === String(hallFilterId));
     if (match) {
       const share = Number(match.charges ?? match.amount ?? 0);
-      return Math.round(net * (share / totalCharges) * 100) / 100;
+      return Math.round(total * (share / totalCharges) * 100) / 100;
     }
   }
-  return Math.round((net / bookingHallIds.length) * 100) / 100;
+  return Math.round((total / bookingHallIds.length) * 100) / 100;
+};
+
+const getBookingHallIncome = (booking, hallFilterId) => {
+  const net = Number(booking?.netAmount ?? ((booking?.hallCharges ?? booking?.amount ?? 0) - (booking?.discount || 0))) || 0;
+  return getBookingHallAmount(booking, hallFilterId, net);
 };
 
 const parseImportedDate = (value) => {
@@ -353,6 +355,28 @@ export const HallBookings = () => {
     });
   }, [bookings, search]);
 
+  const hallTotals = useMemo(() => filtered.reduce((totals, booking) => ({
+    net: totals.net + getBookingHallIncome(booking, selectedHallId),
+    received: totals.received + getBookingHallAmount(booking, selectedHallId, booking.receivedAmount),
+    remaining: totals.remaining + getBookingHallAmount(booking, selectedHallId, booking.remainingAmount),
+  }), { net: 0, received: 0, remaining: 0 }), [filtered, selectedHallId]);
+
+  const monthlyTotals = useMemo(() => {
+    const byMonth = new Map();
+    for (const booking of filtered) {
+      const dateValue = booking.bookingDate || booking.createdAt || booking.programDate;
+      const monthKey = dateValue ? String(dateValue).slice(0, 7) : '';
+      if (!/^\d{4}-\d{2}$/.test(monthKey)) continue;
+      const month = byMonth.get(monthKey) || { month: monthKey, net: 0, received: 0, remaining: 0, count: 0 };
+      month.net += getBookingHallIncome(booking, selectedHallId);
+      month.received += getBookingHallAmount(booking, selectedHallId, booking.receivedAmount);
+      month.remaining += getBookingHallAmount(booking, selectedHallId, booking.remainingAmount);
+      month.count += 1;
+      byMonth.set(monthKey, month);
+    }
+    return Array.from(byMonth.values()).sort((a, b) => b.month.localeCompare(a.month));
+  }, [filtered, selectedHallId]);
+
   const handleExport = () => {
     if (filtered.length === 0) {
       showToast('No hall bookings available to export', 'info');
@@ -624,9 +648,12 @@ export const HallBookings = () => {
                 <h1 className="text-2xl font-extrabold text-slate-100 tracking-tight">{t('tables.hallBookings.title')}</h1>
                 <p className="text-sm text-slate-400 mt-1">{t('tables.hallBookings.desc')}</p>
               </div>
-              <div className="ml-3 px-3 py-2 rounded-lg bg-slate-800/40 border border-slate-700">
+              <div className="ml-3 px-3 py-2 rounded-lg bg-slate-800/40 border border-slate-700 min-w-[170px]">
                 <p className="text-[11px] text-slate-400">Filtered Hall Income</p>
-                <p className="text-lg font-bold text-emerald-300">Rs {Math.round((bookings || []).reduce((s, b) => s + getBookingHallIncome(b, selectedHallId), 0)).toLocaleString()}</p>
+                <p className="text-lg font-bold text-emerald-300">Rs {Math.round(hallTotals.net).toLocaleString()}</p>
+                <p className="text-[10px] text-slate-400">
+                  Received Rs {Math.round(hallTotals.received).toLocaleString()} · Remaining Rs {Math.round(hallTotals.remaining).toLocaleString()}
+                </p>
               </div>
             </div>
           </div>
@@ -673,6 +700,46 @@ export const HallBookings = () => {
             </Link>
           </div>
         </div>
+
+        <section className="rounded-2xl border border-slate-800/60 bg-slate-900/50 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-800/80">
+            <h2 className="text-sm font-bold text-slate-200">Month-wise Hall Amounts</h2>
+            <p className="text-[11px] text-slate-500 mt-1">Net booking amount, collected amount, and outstanding balance by booking month.</p>
+          </div>
+          {monthlyTotals.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-slate-500">No hall amounts for the selected filters.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left">
+                <thead>
+                  <tr className="bg-slate-950/40 text-[10px] uppercase tracking-wider text-slate-500">
+                    <th className="px-5 py-3">Month</th>
+                    <th className="px-5 py-3 text-right">Bookings</th>
+                    <th className="px-5 py-3 text-right">Net Amount</th>
+                    <th className="px-5 py-3 text-right">Received</th>
+                    <th className="px-5 py-3 text-right">Remaining</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/50">
+                  {monthlyTotals.map(row => (
+                    <tr key={row.month} className="text-xs text-slate-300">
+                      <td className="px-5 py-3 font-semibold">
+                        <button type="button" onClick={() => { setPeriod('month'); setSelectedMonth(row.month); }}
+                          className="text-amber-300 hover:text-amber-200 hover:underline underline-offset-2">
+                          {new Date(`${row.month}-01T00:00:00`).toLocaleDateString(i18n.language, { year: 'numeric', month: 'long' })}
+                        </button>
+                      </td>
+                      <td className="px-5 py-3 text-right">{row.count.toLocaleString()}</td>
+                      <td className="px-5 py-3 text-right font-bold text-emerald-300">Rs {Math.round(row.net).toLocaleString()}</td>
+                      <td className="px-5 py-3 text-right text-sky-300">Rs {Math.round(row.received).toLocaleString()}</td>
+                      <td className="px-5 py-3 text-right text-amber-300">Rs {Math.round(row.remaining).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         <div className="w-full rounded-2xl border border-slate-800/60 bg-slate-900/50 backdrop-blur-xl overflow-hidden shadow-xl">
           <div className="p-4 sm:p-5 border-b border-slate-800/80">

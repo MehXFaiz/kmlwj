@@ -146,7 +146,7 @@ export const TransferForm = () => {
       };
 
       await addVoucher(payload);
-      navigate('/bank-vouchers');
+      navigate('/bank-vouchers?tab=transfers');
     } catch (err) {
       showToast(err?.response?.data?.error?.message || err.message || "Failed to post transfer", "error");
     } finally {

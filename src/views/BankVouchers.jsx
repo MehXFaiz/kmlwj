@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useBankVoucherStore } from '../store/bankVoucherStore';
 import { useAuthStore } from '../store/authStore';
-import { FileSpreadsheet, Search, Plus, Printer, CheckCircle, XCircle, Trash2, AlertTriangle, Edit, X, Banknote, Building2, Calendar, ArrowUpRight, ArrowDownLeft, FileText, ChevronDown, ChevronUp, Layers } from 'lucide-react';
+import { FileSpreadsheet, Search, Plus, Printer, CheckCircle, XCircle, Trash2, AlertTriangle, Edit, X, Banknote, Building2, Calendar, ArrowUpRight, ArrowDownLeft, ArrowRightLeft, FileText, ChevronDown, ChevronUp, Layers } from 'lucide-react';
 import { pageActionsClass } from '../components/common/responsive';
 import { showToast } from '../components/ui/Toast';
 import { handleDeleteError } from '../utils/deleteHandler';
@@ -393,8 +393,11 @@ function VoucherReceiptSlip({ voucher, amount, copyType, t }) {
 function BankVoucherPrintModal({ voucher, onClose }) {
   if (!voucher) return null;
   const isPayment = voucher.voucherType === 'BP';
+  const isTransfer = voucher.voucherType === 'BT';
   const amount = voucher.lines ? voucher.lines.reduce((sum, line) => sum + (Number(line.debit) || 0), 0) : 0;
   const firstLine = voucher.lines?.[0];
+  const fromLine = voucher.lines?.find(line => Number(line.credit) > 0);
+  const toLine = voucher.lines?.find(line => Number(line.debit) > 0);
 
   const rec = resolveVoucherRecipientDetails(voucher);
 
@@ -402,23 +405,23 @@ function BankVoucherPrintModal({ voucher, onClose }) {
     <VoucherSlipModal
       isOpen={true}
       onClose={onClose}
-      title={isPayment ? 'BANK PAYMENT VOUCHER' : 'BANK RECEIPT VOUCHER'}
+      title={isTransfer ? 'FUND TRANSFER VOUCHER' : isPayment ? 'BANK PAYMENT VOUCHER' : 'BANK RECEIPT VOUCHER'}
       voucherNo={voucher.voucherNo || voucher.id?.slice(0, 8)?.toUpperCase()}
       fileNo={rec.slipNo !== '-' ? `SLIP # ${rec.slipNo}` : (voucher.chequeNo ? `Cheque #${voucher.chequeNo}` : (voucher.reference || 'BANK'))}
       date={voucher.date || voucher.postingDate}
-      name={rec.name !== '-' ? rec.name : ''}
+      name={isTransfer ? (toLine?.accountName || '') : rec.name !== '-' ? rec.name : ''}
       fatherName={rec.fatherName !== '-' ? rec.fatherName : ''}
       cnic={rec.cnic !== '-' ? rec.cnic : ''}
       mobile={rec.mobile !== '-' ? rec.mobile : ''}
       address={rec.address !== '-' ? rec.address : ''}
       gham={rec.gham !== '-' ? rec.gham : ''}
       paymentMethod={voucher.paymentMethod || 'BANK'}
-      accountName={firstLine?.accountName || 'Bank Account'}
+      accountName={isTransfer ? `${fromLine?.accountName || 'Source'} → ${toLine?.accountName || 'Destination'}` : firstLine?.accountName || 'Bank Account'}
       particulars={voucher.narration || firstLine?.narration || voucher.description || 'Bank transaction entry'}
       amount={amount}
       preparedBy="System Admin"
-      payeeLabel={isPayment ? "Payee Signature" : "Depositor Signature"}
-      partyLabel={isPayment ? 'Paid To' : 'Received From'}
+      payeeLabel={isTransfer ? 'Transfer Authorization' : isPayment ? "Payee Signature" : "Depositor Signature"}
+      partyLabel={isTransfer ? 'Transferred To' : isPayment ? 'Paid To' : 'Received From'}
     />
   );
 }
@@ -546,10 +549,16 @@ export const BankVouchers = () => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const location = useLocation();
+  const activeTab = new URLSearchParams(location.search).get('tab') === 'transfers' ? 'transfers' : 'payments';
 
   useEffect(() => {
     fetchVouchers('BP,CP,BT');
   }, [fetchVouchers, location.key]);
+
+  const changeTab = (tab) => {
+    setSelectedIds([]);
+    navigate(tab === 'transfers' ? '/bank-vouchers?tab=transfers' : '/bank-vouchers');
+  };
 
   const handleSaveEdit = async (updatedData) => {
     try {
@@ -562,12 +571,16 @@ export const BankVouchers = () => {
   };
 
   const filtered = useMemo(() => {
-    return vouchers.filter(v => 
-      (v.voucherNo || '').toLowerCase().includes(search.toLowerCase()) ||
-      (v.reference || '').toLowerCase().includes(search.toLowerCase()) ||
-      (v.description || '').toLowerCase().includes(search.toLowerCase())
-    );
-  }, [vouchers, search]);
+    const query = search.toLowerCase();
+    return vouchers.filter(v => {
+      const belongsToTab = activeTab === 'transfers' ? v.voucherType === 'BT' : v.voucherType !== 'BT';
+      const matchesSearch =
+        (v.voucherNo || '').toLowerCase().includes(query) ||
+        (v.reference || '').toLowerCase().includes(query) ||
+        (v.description || '').toLowerCase().includes(query);
+      return belongsToTab && matchesSearch;
+    });
+  }, [vouchers, search, activeTab]);
 
   const getVoucherTotal = (v) => {
     if (!v.lines || !Array.isArray(v.lines)) return 0;
@@ -587,6 +600,7 @@ export const BankVouchers = () => {
   };
 
   const getVoucherTypeOrRef = (v) => {
+    if (v.voucherType === 'BT') return 'Cash / Bank Fund Transfer';
     if (v.reference && v.reference !== '—') {
       const cleaned = v.reference.replace(/\s*Payout$/i, '').trim();
       if (cleaned && cleaned !== v.voucherNo) return cleaned;
@@ -715,7 +729,9 @@ export const BankVouchers = () => {
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-slate-100 tracking-tight">{t('tables.bankVouchers.bankVouchers')}</h2>
-          <p className="text-xs text-slate-500 mt-0.5">{t('tables.bankVouchers.bankVouchersDesc')}</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {activeTab === 'transfers' ? 'View cash and bank account transfers separately from expenses.' : t('tables.bankVouchers.bankVouchersDesc')}
+            </p>
         </div>
         <div className={pageActionsClass}>
           {selectedIds.length > 0 && canEditOrDelete && (
@@ -741,9 +757,13 @@ export const BankVouchers = () => {
 
       {/* Tabs */}
       <div className="flex items-center border-b border-slate-800/80 scrollbar-none overflow-x-auto whitespace-nowrap">
-        <button
-          className="px-4 py-3 text-xs font-extrabold transition-all relative border-b-2 -mb-[2px] text-amber-400 border-amber-500 cursor-default">
-          {t('tables.bankVouchers.bankPaymentsBP')}
+        <button type="button" onClick={() => changeTab('payments')}
+          className={`px-4 py-3 text-xs font-extrabold transition-all relative border-b-2 -mb-[2px] ${activeTab === 'payments' ? 'text-amber-400 border-amber-500' : 'text-slate-500 border-transparent hover:text-slate-300'}`}>
+          Expenses & Payments (BP / CP)
+        </button>
+        <button type="button" onClick={() => changeTab('transfers')}
+          className={`inline-flex items-center gap-2 px-4 py-3 text-xs font-extrabold transition-all relative border-b-2 -mb-[2px] ${activeTab === 'transfers' ? 'text-emerald-400 border-emerald-500' : 'text-slate-500 border-transparent hover:text-slate-300'}`}>
+          <ArrowRightLeft className="h-3.5 w-3.5" /> Fund Transfers (BT)
         </button>
       </div>
 
@@ -782,8 +802,8 @@ export const BankVouchers = () => {
             <div className="w-16 h-16 rounded-full bg-slate-800/80 border border-slate-700/60 flex items-center justify-center text-slate-500 mb-4 shadow-inner">
               <FileSpreadsheet className="w-8 h-8 text-slate-400" />
             </div>
-            <h3 className="text-base font-bold text-slate-200 mb-1">{search ? 'No vouchers found' : 'No vouchers recorded yet'}</h3>
-            <p className="text-xs text-slate-400 max-w-md mb-6">{search ? `We couldn't find any results matching "${search}". Try adjusting your search term or clearing the filter.` : 'Start by recording your first bank payment or receipt voucher to generate accounting entries and ledger records.'}</p>
+            <h3 className="text-base font-bold text-slate-200 mb-1">{search ? 'No vouchers found' : activeTab === 'transfers' ? 'No fund transfers recorded yet' : 'No payment vouchers recorded yet'}</h3>
+            <p className="text-xs text-slate-400 max-w-md mb-6">{search ? `We couldn't find any results matching "${search}". Try adjusting your search term or clearing the filter.` : activeTab === 'transfers' ? 'Cash-to-bank and other account transfers will appear here, separate from expenses.' : 'Record a bank or cash payment voucher to see it here.'}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -807,11 +827,13 @@ export const BankVouchers = () => {
                         />
                       )}
                       <div className={`w-12 h-12 rounded-full flex items-center justify-center shadow-inner shrink-0 border ${
-                        v.voucherType === 'BP' 
-                          ? 'bg-gradient-to-br from-amber-500/20 via-amber-500/10 to-transparent border-amber-500/30 text-amber-400' 
-                          : 'bg-gradient-to-br from-emerald-500/20 via-emerald-500/10 to-transparent border-emerald-500/30 text-emerald-400'
+                        v.voucherType === 'BT'
+                          ? 'bg-gradient-to-br from-emerald-500/20 via-emerald-500/10 to-transparent border-emerald-500/30 text-emerald-400'
+                          : v.voucherType === 'BP'
+                            ? 'bg-gradient-to-br from-amber-500/20 via-amber-500/10 to-transparent border-amber-500/30 text-amber-400'
+                            : 'bg-gradient-to-br from-sky-500/20 via-sky-500/10 to-transparent border-sky-500/30 text-sky-400'
                       }`}>
-                        {v.voucherType === 'BP' ? <ArrowUpRight className="w-6 h-6" /> : <ArrowDownLeft className="w-6 h-6" />}
+                        {v.voucherType === 'BT' ? <ArrowRightLeft className="w-6 h-6" /> : v.voucherType === 'BP' ? <ArrowUpRight className="w-6 h-6" /> : <ArrowDownLeft className="w-6 h-6" />}
                       </div>
                       <div>
                         <h4 className="text-base font-bold text-amber-400 group-hover:text-amber-300 transition-colors leading-tight tracking-tight font-mono">
@@ -840,12 +862,12 @@ export const BankVouchers = () => {
                         <Banknote className="w-3.5 h-3.5 text-amber-400" /> {t('tables.bankVouchers.totalAmount') || 'TOTAL AMOUNT'}
                       </span>
                       <span className="font-bold text-amber-400 text-sm">
-                        PKR {getVoucherTotal(v).toLocaleString('en-PK', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                        PKR {Math.round(getVoucherTotal(v)).toLocaleString('en-PK')}
                       </span>
                     </div>
                     <div className="flex items-center justify-between border-b border-slate-800/60 pb-2">
                       <span className="text-slate-400 uppercase text-[11px] font-bold tracking-wider flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-amber-400" /> {t('tables.bankVouchers.bankAccount') || 'BANK ACCOUNT'}
+                        <Building2 className="w-3.5 h-3.5 text-amber-400" /> {v.voucherType === 'BT' ? 'FROM ACCOUNT' : t('tables.bankVouchers.bankAccount') || 'BANK ACCOUNT'}
                       </span>
                       <span className="text-xs font-mono font-bold text-amber-400 bg-amber-950/40 border border-amber-900/40 px-2 py-0.5 rounded">
                         {getBankCode(v)}
@@ -853,7 +875,7 @@ export const BankVouchers = () => {
                     </div>
                     <div className="flex items-center justify-between border-b border-slate-800/60 pb-2">
                       <span className="text-slate-400 uppercase text-[11px] font-bold tracking-wider flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-amber-400" /> {t('tables.bankVouchers.offsetAccount') || 'OFFSET ACCOUNT'}
+                        <Layers className="w-3.5 h-3.5 text-amber-400" /> {v.voucherType === 'BT' ? 'TO ACCOUNT' : t('tables.bankVouchers.offsetAccount') || 'OFFSET ACCOUNT'}
                       </span>
                       <span className="text-xs font-mono font-bold text-slate-300 bg-slate-800/45 border border-slate-700/40 px-2 py-0.5 rounded">
                         {getOffsetAccount(v)}

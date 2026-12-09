@@ -10,9 +10,23 @@ export const useHallBookingStore = create((set, get) => ({
   fetchBookings: async (params = {}) => {
     set({ loading: true, error: null });
     try {
-      const query = new URLSearchParams({ limit: '1000', ...params }).toString();
-      const response = await api.get(`/api/v1/hall-bookings?${query}`);
-      set({ bookings: response.data.data, loading: false });
+      const limit = 1000;
+      const fetchPage = (page) => {
+        const query = new URLSearchParams({ limit: String(limit), ...params, page: String(page) }).toString();
+        return api.get(`/api/v1/hall-bookings?${query}`);
+      };
+      const firstResponse = await fetchPage(1);
+      const firstPage = Array.isArray(firstResponse.data?.data) ? firstResponse.data.data : [];
+      const total = Number(firstResponse.data?.meta?.total || firstPage.length);
+      const pageCount = Math.ceil(total / limit);
+      const remainingPages = await Promise.all(
+        Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) => fetchPage(index + 2))
+      );
+      const bookings = [
+        ...firstPage,
+        ...remainingPages.flatMap(response => Array.isArray(response.data?.data) ? response.data.data : []),
+      ];
+      set({ bookings, loading: false });
     } catch (error) {
       set({ error: error.message, loading: false });
     }
