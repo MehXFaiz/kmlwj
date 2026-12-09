@@ -1,10 +1,13 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { DateInput } from '../components/ui/DateInput';
 import { createPortal } from 'react-dom';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useBankVoucherStore } from '../store/bankVoucherStore';
 import { useAuthStore } from '../store/authStore';
-import { FileSpreadsheet, Search, Plus, Printer, CheckCircle, XCircle, Trash2, AlertTriangle, Edit, X, Banknote, Building2, Calendar, ArrowUpRight, ArrowDownLeft, ArrowRightLeft, FileText, ChevronDown, ChevronUp, Layers } from 'lucide-react';
+import { useCoaStore } from '../store/coaStore';
+import { FileSpreadsheet, Search, Plus, Printer, CheckCircle, XCircle, Trash2, AlertTriangle, Edit, X, Banknote, Building2, Calendar, ArrowUpRight, ArrowDownLeft, ArrowRightLeft, FileText, ChevronDown, ChevronUp, Layers, Upload, Download } from 'lucide-react';
+import { isGenuineBankAccount, isGenuineCashAccount } from '../utils/accountFilters';
+import * as XLSX from 'xlsx';
 import { pageActionsClass } from '../components/common/responsive';
 import { showToast } from '../components/ui/Toast';
 import { handleDeleteError } from '../utils/deleteHandler';
@@ -14,6 +17,56 @@ import { VoucherSlipModal } from '../components/common/VoucherSlipModal';
 import { VoucherLogo } from '../components/common/VoucherLogo';
 import { resolveVoucherRecipientDetails } from '../utils/voucherRecipientResolver';
 import logoImg from '../assets/logo.png';
+
+// ── Excel Import / Export helpers ──
+const getImportValue = (row, keys) => {
+  const entries = Object.entries(row || {});
+  for (const key of keys) {
+    const match = entries.find(([name]) => name.trim().toLowerCase() === key.toLowerCase());
+    if (match && match[1] !== undefined && match[1] !== null && String(match[1]).trim() !== '') {
+      return match[1];
+    }
+  }
+  return '';
+};
+
+const normalizeImportText = (value) => String(value || '').trim().toLowerCase();
+
+const parseVoucherImportDate = (value) => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+  }
+  if (typeof value === 'number') {
+    const parsed = XLSX.SSF.parse_date_code(value);
+    if (!parsed?.y || !parsed?.m || !parsed?.d) return '';
+    return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
+  }
+  const text = String(value || '').trim();
+  if (!text) return '';
+  const dmy = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    let year = Number(dmy[3]);
+    if (year < 100) year += 2000;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+};
+
+const stripSlipText = (value) => String(value || '')
+  .replace(/\|?\s*SLIP\s*#\s*:?\s*[^|]+/gi, '')
+  .replace(/^SLIP\s*#\s*:?\s*[^|]+\s*\|\s*/gi, '')
+  .trim();
+
+const VOUCHER_EXPORT_COLUMNS = [
+  'Date', 'Voucher Type', 'Slip #', 'Paid To', 'Description',
+  'Reference', 'Expense Account', 'Bank/Cash Account', 'Amount'
+];
 
 // Helper to render number to English words for standard printed receipt
 const numberToWords = (num) => {
@@ -537,6 +590,7 @@ export const BankVouchers = () => {
   const { vouchers, fetchVouchers, updateVoucher, updateVoucherStatus, deleteVoucher, bulkDeleteVouchers, loading } = useBankVoucherStore();
   const { canEditOrDelete } = useAuthStore();
   const canPostToLedger = useAuthStore((s) => s.canPostToLedger);
+  const { flatAccounts, fetchAccountsList } = useCoaStore();
   const confirm = useConfirm();
   
   const [search, setSearch] = useState('');
@@ -547,6 +601,8 @@ export const BankVouchers = () => {
   const [selectedIds, setSelectedIds] = useState([]);
   const [showBulkConfirm, setShowBulkConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const importInputRef = useRef(null);
 
   const location = useLocation();
   const activeTab = new URLSearchParams(location.search).get('tab') === 'transfers' ? 'transfers' : 'payments';
@@ -554,6 +610,10 @@ export const BankVouchers = () => {
   useEffect(() => {
     fetchVouchers('BP,CP,BT');
   }, [fetchVouchers, location.key]);
+
+  useEffect(() => {
+    fetchAccountsList();
+  }, [fetchAccountsList]);
 
   const changeTab = (tab) => {
     setSelectedIds([]);
@@ -585,6 +645,148 @@ export const BankVouchers = () => {
   const getVoucherTotal = (v) => {
     if (!v.lines || !Array.isArray(v.lines)) return 0;
     return v.lines.reduce((sum, line) => sum + (Number(line.debit) || 0), 0);
+  };
+
+  const totalAmount = useMemo(
+    () => filtered.reduce((sum, v) => sum + getVoucherTotal(v), 0),
+    [filtered]
+  );
+
+  const handleExport = () => {
+    const rows = filtered.map(v => {
+      const debitLine = v.lines?.find(line => Number(line.debit) > 0);
+      const creditLine = v.lines?.find(line => Number(line.credit) > 0);
+      const rec = resolveVoucherRecipientDetails(v);
+      return {
+        Date: v.postingDate || '',
+        'Voucher Type': v.voucherType || '',
+        'Slip #': rec.slipNo !== '-' ? rec.slipNo : '',
+        'Paid To': rec.name !== '-' ? rec.name : '',
+        Description: stripSlipText(v.description),
+        Reference: stripSlipText(v.reference),
+        'Expense Account': debitLine?.accountCode || '',
+        'Bank/Cash Account': creditLine?.accountCode || '',
+        Amount: Math.round(getVoucherTotal(v)),
+      };
+    });
+    const worksheet = rows.length
+      ? XLSX.utils.json_to_sheet(rows, { header: VOUCHER_EXPORT_COLUMNS })
+      : XLSX.utils.aoa_to_sheet([VOUCHER_EXPORT_COLUMNS]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, activeTab === 'transfers' ? 'Transfers' : 'Expenses');
+    XLSX.writeFile(workbook, `${activeTab === 'transfers' ? 'Fund_Transfers' : 'Expenses'}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    showToast(rows.length ? 'Exported vouchers to Excel' : 'Downloaded an empty Excel template', 'success');
+  };
+
+  const handleImport = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setIsImporting(true);
+    try {
+      if (flatAccounts.length === 0) await fetchAccountsList();
+      const currentAccounts = useCoaStore.getState().flatAccounts || [];
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (!firstSheet) throw new Error('The selected workbook does not contain a worksheet.');
+      const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+      if (rows.length === 0) {
+        showToast('The selected sheet has no expense rows to import.', 'warning');
+        return;
+      }
+
+      const isExpenseAccount = (account) => {
+        const typeName = (account.type || account.accountType?.name || account.accountTypeName || '').toUpperCase();
+        return typeName === 'EXPENSE' && !account.isDeleted;
+      };
+      const findAccount = (rawValue, predicate) => {
+        const target = normalizeImportText(rawValue);
+        if (!target) return null;
+        return currentAccounts.find(account =>
+          (!predicate || predicate(account)) &&
+          [account.code, account.glCode, account.name, account.accountName,
+            `${account.code || account.glCode || ''} - ${account.name || account.accountName || ''}`,
+            `${account.code || account.glCode || ''} ${account.name || account.accountName || ''}`]
+            .some(value => normalizeImportText(value) === target)
+        ) || null;
+      };
+
+      let imported = 0;
+      let skipped = 0;
+      let firstFailure = '';
+      for (const [index, row] of rows.entries()) {
+        const date = parseVoucherImportDate(getImportValue(row, ['Date', 'Posting Date']));
+        const amountText = String(getImportValue(row, ['Amount', 'Amount (PKR)'])).replace(/[^0-9.-]/g, '');
+        const amount = Number(amountText);
+        const typeRaw = normalizeImportText(getImportValue(row, ['Voucher Type', 'Type', 'Payment Method', 'Method']));
+        const isCash = typeRaw === 'cp' || typeRaw === 'cash' || typeRaw === 'cash in hand';
+        const isBank = typeRaw === 'bp' || typeRaw === 'bank' || typeRaw === 'bank payment' || typeRaw === 'bank transfer';
+        const paymentMethod = isBank ? 'BANK' : isCash ? 'CASH' : '';
+        const expenseAccount = findAccount(getImportValue(row, ['Expense Account', 'Expense Head', 'Account', 'Debit Account']), isExpenseAccount);
+        const creditAccount = paymentMethod === 'BANK'
+          ? findAccount(getImportValue(row, ['Bank/Cash Account', 'Bank Account', 'Credit Account']), isGenuineBankAccount)
+          : paymentMethod === 'CASH'
+            ? findAccount(getImportValue(row, ['Bank/Cash Account', 'Cash Account', 'Account', 'Credit Account']), isGenuineCashAccount)
+            : null;
+        const slipNo = String(getImportValue(row, ['Slip #', 'Slip No', 'Slip Number'])).trim();
+        const plainReference = stripSlipText(getImportValue(row, ['Reference', 'Transaction Reference']));
+        const plainDescription = stripSlipText(getImportValue(row, ['Description', 'Particulars']));
+        const paidTo = String(getImportValue(row, ['Paid To', 'Payee'])).trim();
+
+        if (!date || !Number.isFinite(amount) || amount <= 0 || !paymentMethod || !expenseAccount || !creditAccount) {
+          skipped += 1;
+          firstFailure ||= `Row ${index + 2} has a missing or unmatched date, amount, type, expense account, or bank/cash account.`;
+          continue;
+        }
+
+        const prefix = paymentMethod === 'BANK' ? 'BP' : 'CP';
+        const timeStr = Date.now().toString().slice(-6);
+        const voucherNo = `${prefix}-${new Date(date).getFullYear().toString().slice(-2)}${(new Date(date).getMonth() + 1).toString().padStart(2, '0')}-${timeStr}${index}`;
+
+        const memoParts = [
+          slipNo && `SLIP #: ${slipNo}`,
+          paidTo && `Paid To: ${paidTo}`,
+          plainDescription,
+        ].filter(Boolean);
+        const memo = memoParts.join(' | ') || `${expenseAccount.name} Payout`;
+        const finalReference = [slipNo && `SLIP # ${slipNo}`, plainReference].filter(Boolean).join(' | ') || `${expenseAccount.name} Payout`;
+
+        const lineDescription = `${prefix === 'BP' ? 'Bank' : 'Cash'} Payout (${expenseAccount.name}): ${memo}`;
+        const lines = [
+          { accountCode: expenseAccount.code || expenseAccount.glCode, debit: amount, credit: 0, description: lineDescription },
+          { accountCode: creditAccount.code || creditAccount.glCode, debit: 0, credit: amount, description: lineDescription },
+        ];
+
+        try {
+          await addVoucher({
+            voucherNo,
+            postingDate: new Date(date).toISOString(),
+            subsidiary: 'Global',
+            reference: finalReference,
+            slipNo,
+            description: memo,
+            paidTo,
+            status: 'Posted',
+            voucherType: prefix,
+            lines,
+          });
+          imported += 1;
+        } catch (err) {
+          skipped += 1;
+          firstFailure ||= `Row ${index + 2}: ${err?.response?.data?.error?.message || err.message || 'Could not save this voucher.'}`;
+        }
+      }
+
+      showToast(
+        `Imported ${imported} expense voucher(s); skipped ${skipped} row(s).${firstFailure ? ` ${firstFailure}` : ''}`,
+        skipped ? 'warning' : 'success'
+      );
+    } catch (error) {
+      showToast(error.message || 'Failed to import expenses', 'error');
+    } finally {
+      setIsImporting(false);
+    }
   };
 
   const getOffsetAccount = (v) => {
@@ -744,6 +946,19 @@ export const BankVouchers = () => {
               <span>Bulk Delete ({selectedIds.length})</span>
             </button>
           )}
+          {activeTab !== 'transfers' && (
+            <>
+              <input ref={importInputRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleImport} className="hidden" />
+              <button type="button" onClick={() => importInputRef.current?.click()} disabled={isImporting}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all flex-1 sm:flex-none disabled:opacity-50 cursor-pointer">
+                <Upload className="h-4 w-4" /> {isImporting ? 'Importing...' : 'Import Excel'}
+              </button>
+            </>
+          )}
+          <button type="button" onClick={handleExport}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all flex-1 sm:flex-none cursor-pointer">
+            <Download className="h-4 w-4" /> Export Excel
+          </button>
           <Link to="/bank-vouchers/expense/new"
             className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg shadow-rose-900/40 transition-all flex-1 sm:flex-none">
             <Plus className="h-4 w-4" /> {t('forms.addExpense')}
@@ -787,6 +1002,11 @@ export const BankVouchers = () => {
             </label>
           )}
           <span>Showing <strong className="text-slate-200">{filtered.length}</strong> {filtered.length === 1 ? 'voucher' : 'vouchers'}</span>
+          <span className="hidden sm:inline text-slate-600">|</span>
+          <span className={`inline-flex items-center gap-1.5 font-bold ${activeTab === 'transfers' ? 'text-emerald-400' : 'text-amber-400'}`}>
+            {activeTab === 'transfers' ? 'Total Transfers:' : 'Total Expense:'}
+            <strong className="text-sm">PKR {Math.round(totalAmount).toLocaleString('en-PK')}</strong>
+          </span>
         </div>
       </div>
 
