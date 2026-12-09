@@ -134,47 +134,64 @@ async function getIncomeAccountForCategory(category: string, tx: any) {
 }
 
 async function getOrCreateAccountsReceivable(tx: any) {
-  let arAccount = await tx.account.findFirst({
+  // findUnique is NOT wrapped by the soft-delete middleware, so it sees
+  // soft-deleted accounts whose glCode is still reserved by the unique
+  // constraint. Restore a soft-deleted AR account instead of crashing.
+  let arAccount = await tx.account.findUnique({ where: { glCode: '1010200' } });
+  if (arAccount) {
+    if (arAccount.isDeleted) {
+      arAccount = await tx.account.update({
+        where: { id: arAccount.id },
+        data: { isDeleted: false, deletedAt: null, deletedBy: null }
+      });
+    }
+    return arAccount;
+  }
+
+  arAccount = await tx.account.findFirst({
     where: { accountName: { contains: 'Accounts Receivable', mode: 'insensitive' } }
   });
 
-  if (!arAccount) {
-    const currentAsset = await tx.account.findFirst({
-      where: { glCode: '1010000' }
-    });
+  if (arAccount) return arAccount;
 
-    if (!currentAsset) {
-      throw new Error('Current Assets account (1010000) not found in Chart of Accounts.');
-    }
+  const currentAsset = await tx.account.findFirst({
+    where: { glCode: '1010000' }
+  });
 
-    let newGlCode = '1010200';
-    let codeExists = true;
-    while (codeExists) {
-      const existing = await tx.account.findFirst({ where: { glCode: newGlCode } });
-      if (existing) {
-        newGlCode = (parseInt(newGlCode) + 1).toString();
-      } else {
-        codeExists = false;
-      }
-    }
-
-    arAccount = await tx.account.create({
-      data: {
-        glCode: newGlCode,
-        accountName: 'Accounts Receivable',
-        accountLevel: 'SUBSIDIARY',
-        parentId: currentAsset.id,
-        accountTypeId: currentAsset.accountTypeId,
-        detailType: 'Accounts Receivable',
-        description: 'Standard Accounts Receivable account',
-        currency: 'PKR',
-        subsidiary: ['Global'],
-        initialBalance: 0,
-        currentBalance: 0,
-        isSystemDefined: true,
-      }
-    });
+  if (!currentAsset) {
+    throw new Error('Current Assets account (1010000) not found in Chart of Accounts.');
   }
+
+  // Find a unique GL code under Current Assets. Use findUnique (not findFirst)
+  // because findFirst is filtered to non-deleted rows and would miss a reserved
+  // glCode owned by a soft-deleted account.
+  let newGlCode = '1010200';
+  let codeExists = true;
+  while (codeExists) {
+    const existing = await tx.account.findUnique({ where: { glCode: newGlCode } });
+    if (existing) {
+      newGlCode = (parseInt(newGlCode) + 1).toString();
+    } else {
+      codeExists = false;
+    }
+  }
+
+  arAccount = await tx.account.create({
+    data: {
+      glCode: newGlCode,
+      accountName: 'Accounts Receivable',
+      accountLevel: 'SUBSIDIARY',
+      parentId: currentAsset.id,
+      accountTypeId: currentAsset.accountTypeId,
+      detailType: 'Accounts Receivable',
+      description: 'Standard Accounts Receivable account',
+      currency: 'PKR',
+      subsidiary: ['Global'],
+      initialBalance: 0,
+      currentBalance: 0,
+      isSystemDefined: true,
+    }
+  });
 
   return arAccount;
 }

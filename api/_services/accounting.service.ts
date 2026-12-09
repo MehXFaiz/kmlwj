@@ -279,7 +279,21 @@ export class AccountingService {
    * Donation Pool account rather than classifying them as an operating expense.
    */
   static async ensureDonationPoolAccount(tx: any) {
-    let poolAccount = await tx.account.findFirst({
+    // findUnique is NOT wrapped by the soft-delete middleware, so it sees
+    // soft-deleted accounts whose glCode is still reserved by the unique
+    // constraint. Restore a soft-deleted pool account instead of crashing.
+    let poolAccount = await tx.account.findUnique({ where: { glCode: '1010401' } });
+    if (poolAccount) {
+      if (poolAccount.isDeleted) {
+        poolAccount = await tx.account.update({
+          where: { id: poolAccount.id },
+          data: { isDeleted: false, deletedAt: null, deletedBy: null }
+        });
+      }
+      return poolAccount;
+    }
+
+    poolAccount = await tx.account.findFirst({
       where: {
         OR: [
           { accountName: { equals: 'Donation Pool', mode: 'insensitive' } },
@@ -293,17 +307,28 @@ export class AccountingService {
 
     if (poolAccount) return poolAccount;
 
-    // Ensure parent header 1010400 (Funds & Pools) under Current Assets (1010000)
-    let parentHeader = await tx.account.findFirst({
-      where: {
-        OR: [
-          { glCode: '1010400' },
-          { accountName: { equals: 'Funds & Pools', mode: 'insensitive' } },
-          { accountName: { equals: 'Donation & Welfare Pools', mode: 'insensitive' } }
-        ],
-        isDeleted: false
-      }
-    });
+    // Ensure parent header 1010400 (Funds & Pools) under Current Assets (1010000).
+    // Same soft-delete concern: check with findUnique before creating.
+    let parentHeader = await tx.account.findUnique({ where: { glCode: '1010400' } });
+    if (parentHeader && parentHeader.isDeleted) {
+      parentHeader = await tx.account.update({
+        where: { id: parentHeader.id },
+        data: { isDeleted: false, deletedAt: null, deletedBy: null }
+      });
+    }
+
+    if (!parentHeader) {
+      parentHeader = await tx.account.findFirst({
+        where: {
+          OR: [
+            { glCode: '1010400' },
+            { accountName: { equals: 'Funds & Pools', mode: 'insensitive' } },
+            { accountName: { equals: 'Donation & Welfare Pools', mode: 'insensitive' } }
+          ],
+          isDeleted: false
+        }
+      });
+    }
 
     const assetType = await tx.accountType.findFirst({
       where: { name: { in: ['Asset', 'Assets', 'ASSET', 'ASSETS'] } }
@@ -358,46 +383,63 @@ export class AccountingService {
   }
 
   static async getOrCreateAccountsReceivable(tx: any) {
-    let arAccount = await tx.account.findFirst({
+    // IMPORTANT: the soft-delete middleware injects `isDeleted: false` into
+    // findFirst/findMany, but the unique `Account_glCode_key` constraint applies
+    // to ALL rows (including soft-deleted ones). A soft-deleted AR account would
+    // be invisible to findFirst yet block create() on the glCode. findUnique is
+    // NOT wrapped by the middleware, so we use it to detect the reserved glCode
+    // and restore the account instead of crashing on the unique constraint.
+    let arAccount = await tx.account.findUnique({ where: { glCode: '1010200' } });
+
+    if (arAccount) {
+      if (arAccount.isDeleted) {
+        arAccount = await tx.account.update({
+          where: { id: arAccount.id },
+          data: { isDeleted: false, deletedAt: null, deletedBy: null }
+        });
+      }
+      return arAccount;
+    }
+
+    // Fall back to name-based lookup in case the AR account uses a non-standard
+    // glCode. findFirst only sees non-deleted accounts, so this is safe.
+    arAccount = await tx.account.findFirst({
+      where: {
+        accountName: { contains: 'Accounts Receivable', mode: 'insensitive' }
+      }
+    });
+
+    if (arAccount) return arAccount;
+
+    const parentAccount = await tx.account.findFirst({
       where: {
         OR: [
-          { accountName: { contains: 'Accounts Receivable', mode: 'insensitive' } },
-          { glCode: '1010200' }
+          { glCode: '1010000' },
+          { accountName: { contains: 'Current Assets', mode: 'insensitive' } }
         ]
       }
     });
 
-    if (!arAccount) {
-      const parentAccount = await tx.account.findFirst({
-        where: {
-          OR: [
-            { glCode: '1010000' },
-            { accountName: { contains: 'Current Assets', mode: 'insensitive' } }
-          ]
-        }
-      });
-
-      if (!parentAccount) {
-        throw new Error('Current Assets account not found in Chart of Accounts.');
-      }
-
-      arAccount = await tx.account.create({
-        data: {
-          glCode: '1010200',
-          accountName: 'Accounts Receivable',
-          accountLevel: 'SUBSIDIARY',
-          parentId: parentAccount.id,
-          accountTypeId: parentAccount.accountTypeId,
-          detailType: 'Accounts Receivable',
-          description: 'Standard Accounts Receivable account',
-          currency: 'PKR',
-          subsidiary: ['Global'],
-          initialBalance: 0,
-          currentBalance: 0,
-          isSystemDefined: true,
-        }
-      });
+    if (!parentAccount) {
+      throw new Error('Current Assets account not found in Chart of Accounts.');
     }
+
+    arAccount = await tx.account.create({
+      data: {
+        glCode: '1010200',
+        accountName: 'Accounts Receivable',
+        accountLevel: 'SUBSIDIARY',
+        parentId: parentAccount.id,
+        accountTypeId: parentAccount.accountTypeId,
+        detailType: 'Accounts Receivable',
+        description: 'Standard Accounts Receivable account',
+        currency: 'PKR',
+        subsidiary: ['Global'],
+        initialBalance: 0,
+        currentBalance: 0,
+        isSystemDefined: true,
+      }
+    });
 
     return arAccount;
   }

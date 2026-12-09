@@ -31,43 +31,52 @@ function generateVoucherNumber(prefix = "JV") {
   return `${prefix}-${year}${month}-${randomStr}`;
 }
 async function getOrCreateAccountsReceivable(tx) {
-  let arAccount = await tx.account.findFirst({
+  let arAccount = await tx.account.findUnique({ where: { glCode: "1010200" } });
+  if (arAccount) {
+    if (arAccount.isDeleted) {
+      arAccount = await tx.account.update({
+        where: { id: arAccount.id },
+        data: { isDeleted: false, deletedAt: null, deletedBy: null }
+      });
+    }
+    return arAccount;
+  }
+  arAccount = await tx.account.findFirst({
     where: { accountName: { contains: "Accounts Receivable", mode: "insensitive" } }
   });
-  if (!arAccount) {
-    const currentAsset = await tx.account.findFirst({
-      where: { glCode: "1010000" }
-    });
-    if (!currentAsset) {
-      throw new Error("Current Assets account (1010000) not found in Chart of Accounts.");
-    }
-    let newGlCode = "1010200";
-    let codeExists = true;
-    while (codeExists) {
-      const existing = await tx.account.findFirst({ where: { glCode: newGlCode } });
-      if (existing) {
-        newGlCode = (parseInt(newGlCode) + 1).toString();
-      } else {
-        codeExists = false;
-      }
-    }
-    arAccount = await tx.account.create({
-      data: {
-        glCode: newGlCode,
-        accountName: "Accounts Receivable",
-        accountLevel: "SUBSIDIARY",
-        parentId: currentAsset.id,
-        accountTypeId: currentAsset.accountTypeId,
-        detailType: "Accounts Receivable",
-        description: "Standard Accounts Receivable account",
-        currency: "PKR",
-        subsidiary: ["Global"],
-        initialBalance: 0,
-        currentBalance: 0,
-        isSystemDefined: true
-      }
-    });
+  if (arAccount) return arAccount;
+  const currentAsset = await tx.account.findFirst({
+    where: { glCode: "1010000" }
+  });
+  if (!currentAsset) {
+    throw new Error("Current Assets account (1010000) not found in Chart of Accounts.");
   }
+  let newGlCode = "1010200";
+  let codeExists = true;
+  while (codeExists) {
+    const existing = await tx.account.findUnique({ where: { glCode: newGlCode } });
+    if (existing) {
+      newGlCode = (parseInt(newGlCode) + 1).toString();
+    } else {
+      codeExists = false;
+    }
+  }
+  arAccount = await tx.account.create({
+    data: {
+      glCode: newGlCode,
+      accountName: "Accounts Receivable",
+      accountLevel: "SUBSIDIARY",
+      parentId: currentAsset.id,
+      accountTypeId: currentAsset.accountTypeId,
+      detailType: "Accounts Receivable",
+      description: "Standard Accounts Receivable account",
+      currency: "PKR",
+      subsidiary: ["Global"],
+      initialBalance: 0,
+      currentBalance: 0,
+      isSystemDefined: true
+    }
+  });
   return arAccount;
 }
 var invoices_default = makeHandler(async (req, res) => {
