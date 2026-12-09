@@ -734,7 +734,7 @@ export const BankVouchers = () => {
         const plainDescription = stripSlipText(getImportValue(row, ['Description', 'Particulars']));
         const paidTo = String(getImportValue(row, ['Paid To', 'Payee'])).trim();
 
-        if (!date || !Number.isFinite(amount) || amount <= 0 || !paymentMethod || !expenseAccount || !creditAccount) {
+        if (!date || !Number.isFinite(amount) || amount < 0 || !paymentMethod || !expenseAccount || !creditAccount) {
           skipped += 1;
           firstFailure ||= `Row ${index + 2} has a missing or unmatched date, amount, type, expense account, or bank/cash account.`;
           continue;

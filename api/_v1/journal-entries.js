@@ -229,7 +229,8 @@ var journal_entries_default = makeHandler(async (req, res) => {
         if (amount !== void 0 && !lines && je.lines.length > 0) {
           mode = "amount";
           const numAmount = Number(amount);
-          if (!Number.isFinite(numAmount) || numAmount <= 0) {
+          const isExpenseVoucher = je.voucherType === "BP" || je.voucherType === "CP";
+          if (!Number.isFinite(numAmount) || numAmount < 0 || numAmount === 0 && !isExpenseVoucher) {
             throw new Error("Accounting Engine Error: Amount must be a positive number.");
           }
           plannedLines = je.lines.map((l) => ({
@@ -268,7 +269,8 @@ var journal_entries_default = makeHandler(async (req, res) => {
           if (!totalDebit.equals(totalCredit)) {
             throw new Error(`Accounting Engine Error: Transaction must follow Double Entry Accounting. Total Debit (${totalDebit.toFixed(2)}) does not equal Total Credit (${totalCredit.toFixed(2)}).`);
           }
-          if (totalDebit.lte(0)) {
+          const isExpenseVoucher = je.voucherType === "BP" || je.voucherType === "CP";
+          if (totalDebit.lessThan(0) || totalDebit.isZero() && !isExpenseVoucher) {
             throw new Error("Accounting Engine Error: Transaction amount must be greater than zero.");
           }
           plannedLines = lines.map((l) => ({

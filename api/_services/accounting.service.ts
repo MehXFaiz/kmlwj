@@ -622,7 +622,11 @@ export class AccountingService {
       throw new Error(`Accounting Engine Error: Transaction must follow Double Entry Accounting. Total Debit (${totalDebit.toFixed(2)}) does not equal Total Credit (${totalCredit.toFixed(2)}).`);
     }
 
-    if (totalDebit.lte(0)) {
+    // Expenses (BP/CP vouchers) may be recorded with a zero amount, so the
+    // strict "greater than zero" rule is relaxed for them only. Every other
+    // voucher type must still post a strictly positive, balanced transaction.
+    const isExpenseVoucher = payload.voucherType === 'BP' || payload.voucherType === 'CP';
+    if (totalDebit.lessThan(0) || (totalDebit.isZero() && !isExpenseVoucher)) {
       throw new Error('Accounting Engine Error: Transaction amount must be greater than zero.');
     }
 

@@ -307,7 +307,9 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         if (amount !== undefined && !lines && je.lines.length > 0) {
           mode = 'amount';
           const numAmount = Number(amount);
-          if (!Number.isFinite(numAmount) || numAmount <= 0) {
+          // Expenses (BP/CP) may hold a zero amount; other vouchers must stay positive.
+          const isExpenseVoucher = je.voucherType === 'BP' || je.voucherType === 'CP';
+          if (!Number.isFinite(numAmount) || numAmount < 0 || (numAmount === 0 && !isExpenseVoucher)) {
             throw new Error('Accounting Engine Error: Amount must be a positive number.');
           }
 
@@ -348,7 +350,9 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           if (!totalDebit.equals(totalCredit)) {
             throw new Error(`Accounting Engine Error: Transaction must follow Double Entry Accounting. Total Debit (${totalDebit.toFixed(2)}) does not equal Total Credit (${totalCredit.toFixed(2)}).`);
           }
-          if (totalDebit.lte(0)) {
+          // Expenses (BP/CP) may hold a zero amount; other vouchers must stay positive.
+          const isExpenseVoucher = je.voucherType === 'BP' || je.voucherType === 'CP';
+          if (totalDebit.lessThan(0) || (totalDebit.isZero() && !isExpenseVoucher)) {
             throw new Error('Accounting Engine Error: Transaction amount must be greater than zero.');
           }
 

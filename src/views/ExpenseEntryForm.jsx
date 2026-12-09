@@ -195,8 +195,8 @@ export const ExpenseEntryForm = () => {
     }
 
     const val = parseInt(amount, 10);
-    if (!val || val <= 0 || !/^[1-9]\d*$/.test(amount)) {
-      showToast('Amount must be a positive whole number.', 'warning');
+    if (Number.isNaN(val) || val < 0 || !/^\d+$/.test(amount)) {
+      showToast('Amount must be a whole number (0 or more).', 'warning');
       return;
     }
     if (val > 100000000) {
@@ -204,8 +204,8 @@ export const ExpenseEntryForm = () => {
       return;
     }
 
-    // Balance check
-    if (activeCreditAccount) {
+    // Balance check (a zero-amount expense needs no available funds)
+    if (activeCreditAccount && val > 0) {
       const funds = validateSufficientFunds({
         accounts: flatAccounts,
         journals,
@@ -539,8 +539,8 @@ export const ExpenseEntryForm = () => {
                   value={amount}
                   onChange={e => setAmount(e.target.value)}
                   placeholder="0.00"
-                  pattern="^[1-9]\d*(\.\d{1,2})?$"
-                  title="Positive number with up to 2 decimal places"
+                  pattern="^\d+(\.\d{1,2})?$"
+                  title="Whole number with up to 2 decimal places"
                   className={inputClass}
                   required
                 />
