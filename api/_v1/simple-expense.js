@@ -6,6 +6,7 @@ import { AccountingService } from "../_services/accounting.service.js";
 import { PERMS } from "../_constants/permissions.js";
 import { validateAmount } from "../_utils/amount.js";
 import { isSuperAdmin, getDeletedFilter } from "../_utils/soft-delete.js";
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from "../_utils/slip-number.js";
 import { simpleExpenseSchema } from "../_schemas/financial.schema.js";
 const accountingTxOptions = { maxWait: 1e4, timeout: 3e4 };
 var simple_expense_default = makeHandler(async (req, res) => {
@@ -69,6 +70,10 @@ var simple_expense_default = makeHandler(async (req, res) => {
       if (!expenseHead) {
         throw new Error("Expense head not found");
       }
+      const incomingSlipNo = extractSlipNo(reference);
+      if (incomingSlipNo) {
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+      }
       const expense = await tx.simpleExpense.create({
         data: {
           date: date ? new Date(date) : /* @__PURE__ */ new Date(),
@@ -113,6 +118,13 @@ var simple_expense_default = makeHandler(async (req, res) => {
     const result = await prisma.$transaction(async (tx) => {
       const existing = await tx.simpleExpense.findUnique({ where: { id }, include: { expenseHead: true } });
       if (!existing) throw new Error("Expense not found");
+      const incomingSlipNo = extractSlipNo(reference);
+      if (incomingSlipNo) {
+        const ownOldSlip = extractSlipNo(existing.reference) || extractSlipNo(existing.description);
+        const ownOldNorm = normalizeSlipNo(ownOldSlip);
+        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
+      }
       if (existing.journalEntryId) {
         try {
           await AccountingService.deleteJournalEntry(tx, existing.journalEntryId, req.user.id, "Simple Expense Updated");

@@ -8,6 +8,7 @@ import { AccountingService } from '../_services/accounting.service.js';
 import { validateAmount } from '../_utils/amount.js';
 import { isValidTransactionDate } from '../_utils/date-range.js';
 import { PERMS } from '../_constants/permissions.js';
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from '../_utils/slip-number.js';
 
 const accountingTxOptions = { maxWait: 10000, timeout: 30000 };
 
@@ -341,6 +342,11 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       });
       const receiptNo = (lastCollection?.receiptNo || 0) + 1;
 
+      const incomingSlipNo = extractSlipNo(remarks);
+      if (incomingSlipNo) {
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+      }
+
       const newItem = await tx.revenueCollection.create({
         data: {
           category,
@@ -510,6 +516,13 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     }
 
     const updatedItem = await prisma.$transaction(async (tx) => {
+      const incomingSlipNo = extractSlipNo(remarks);
+      if (incomingSlipNo) {
+        const ownOldNorm = normalizeSlipNo(extractSlipNo(existingItem.remarks));
+        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
+      }
+
       if (existingItem.journalEntryId) {
         try {
           await AccountingService.deleteJournalEntry(tx, existingItem.journalEntryId, req.user!.id, `Reversing ${category} for update`);

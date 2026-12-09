@@ -9,6 +9,7 @@ import { PERMS } from '../_constants/permissions.js';
 import { isSuperAdmin, isAdminOrAbove, getDeletedFilter } from '../_utils/soft-delete.js';
 import { createMemberSchema, updateMemberSchema } from '../_schemas/members.schema.js';
 import { AccountingService } from '../_services/accounting.service.js';
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from '../_utils/slip-number.js';
 
 function trimOrNull(v: unknown): string | null {
   if (v === undefined || v === null) return null;
@@ -183,6 +184,10 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     } = validated;
 
     logger.info({ photoUrl, cnicFrontUrl, cnicBackUrl }, 'Saving new member with image URLs');
+
+    if (slipNumber && String(slipNumber).trim()) {
+      assertSlipNoAvailable(slipNumber, await collectUsedSlipNos(prisma), 'entry');
+    }
 
     let newMember;
     for (let attempt = 1; ; attempt++) {
@@ -386,6 +391,12 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
     if (!existingMember.memberNo) {
       existingMember.memberNo = await assignMemberNo(id);
+    }
+
+    if (slipNumber !== undefined && slipNumber !== null && String(slipNumber).trim()) {
+      const ownOldNorm = normalizeSlipNo(existingMember.slipNumber);
+      const usedSlips = (await collectUsedSlipNos(prisma)).filter((s) => s !== ownOldNorm);
+      assertSlipNoAvailable(slipNumber, usedSlips, 'entry');
     }
 
     const updatedMember = await prisma.member.update({

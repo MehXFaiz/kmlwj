@@ -136,7 +136,9 @@ var expense_heads_default = makeHandler(async (req, res) => {
         });
         const usedSiblingCodes = new Set(siblingAccounts.map((a) => a.glCode));
         let nextNum = parseInt(parentAcc.glCode, 10) + 1;
-        while (usedSiblingCodes.has(String(nextNum))) nextNum += 1;
+        while (usedSiblingCodes.has(String(nextNum))) {
+          nextNum += 1;
+        }
         const subAcc = await tx.account.create({
           data: {
             glCode: String(nextNum),
@@ -164,7 +166,9 @@ var expense_heads_default = makeHandler(async (req, res) => {
           accountId: resolvedAccountId,
           isActive: isActive !== void 0 ? isActive : true
         },
-        include: { account: true }
+        include: {
+          account: true
+        }
       });
     });
     await logAudit(req.user.id, "Create Expense Head", "EXPENSE", null, newHead, req.headers["x-forwarded-for"], req.headers["user-agent"]);
@@ -182,17 +186,24 @@ var expense_heads_default = makeHandler(async (req, res) => {
       return res.status(404).json({ error: { message: "Expense Head not found", status: 404 } });
     }
     const { name, category, accountId, isActive } = req.body;
-    const updatedHead = await prisma.expenseHead.update({
-      where: { id },
-      data: {
-        name: name !== void 0 ? name : void 0,
-        category: category !== void 0 ? category : void 0,
-        accountId: accountId !== void 0 ? accountId || null : void 0,
-        isActive: isActive !== void 0 ? isActive : void 0
-      },
-      include: {
-        account: true
+    const updatedHead = await prisma.$transaction(async (tx) => {
+      let resolvedCategory = category;
+      if (category !== void 0 && String(category).trim()) {
+        const { parentAcc, cleanCategory } = await ensureExpenseParentAccount(tx, String(category));
+        resolvedCategory = parentAcc ? parentAcc.accountName : cleanCategory;
       }
+      return tx.expenseHead.update({
+        where: { id },
+        data: {
+          name: name !== void 0 ? String(name).trim() : void 0,
+          category: resolvedCategory,
+          accountId: accountId !== void 0 ? accountId || null : void 0,
+          isActive: isActive !== void 0 ? isActive : void 0
+        },
+        include: {
+          account: true
+        }
+      });
     });
     await logAudit(req.user.id, "Modify Expense Head", "EXPENSE", existingHead, updatedHead, req.headers["x-forwarded-for"], req.headers["user-agent"]);
     return res.status(200).json({ status: 200, data: updatedHead });

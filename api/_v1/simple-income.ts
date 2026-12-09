@@ -7,6 +7,7 @@ import { AccountingService } from '../_services/accounting.service.js';
 import { PERMS } from '../_constants/permissions.js';
 import { validateAmount } from '../_utils/amount.js';
 import { isSuperAdmin, isAdminOrAbove, getDeletedFilter } from '../_utils/soft-delete.js';
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from '../_utils/slip-number.js';
 
 const accountingTxOptions = { maxWait: 10000, timeout: 30000 };
 
@@ -105,6 +106,11 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         userAgent: req.headers['user-agent']
       });
 
+      const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
+      if (incomingSlipNo) {
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+      }
+
       const income = await tx.simpleIncome.create({
         data: {
           date: date ? new Date(date) : new Date(),
@@ -153,6 +159,14 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     const result = await prisma.$transaction(async (tx) => {
       const existing = await tx.simpleIncome.findUnique({ where: { id }, include: { revenueHead: true } });
       if (!existing) throw new Error('Income not found');
+
+      const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
+      if (incomingSlipNo) {
+        const ownOldSlip = extractSlipNo(existing.reference) || extractSlipNo(existing.description);
+        const ownOldNorm = normalizeSlipNo(ownOldSlip);
+        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
+      }
 
       if (existing.journalEntryId) {
         try {

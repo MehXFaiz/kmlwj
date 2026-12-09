@@ -6,6 +6,7 @@ import { AccountingService } from "../_services/accounting.service.js";
 import { PERMS } from "../_constants/permissions.js";
 import { validateAmount } from "../_utils/amount.js";
 import { isSuperAdmin, getDeletedFilter } from "../_utils/soft-delete.js";
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from "../_utils/slip-number.js";
 const accountingTxOptions = { maxWait: 1e4, timeout: 3e4 };
 var simple_income_default = makeHandler(async (req, res) => {
   const authenticated = await verifyAuth(req, res);
@@ -85,6 +86,10 @@ var simple_income_default = makeHandler(async (req, res) => {
         ipAddress: req.headers["x-forwarded-for"] || req.socket?.remoteAddress,
         userAgent: req.headers["user-agent"]
       });
+      const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
+      if (incomingSlipNo) {
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+      }
       const income = await tx.simpleIncome.create({
         data: {
           date: date ? new Date(date) : /* @__PURE__ */ new Date(),
@@ -127,6 +132,13 @@ var simple_income_default = makeHandler(async (req, res) => {
     const result = await prisma.$transaction(async (tx) => {
       const existing = await tx.simpleIncome.findUnique({ where: { id }, include: { revenueHead: true } });
       if (!existing) throw new Error("Income not found");
+      const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
+      if (incomingSlipNo) {
+        const ownOldSlip = extractSlipNo(existing.reference) || extractSlipNo(existing.description);
+        const ownOldNorm = normalizeSlipNo(ownOldSlip);
+        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
+      }
       if (existing.journalEntryId) {
         try {
           await AccountingService.deleteJournalEntry(tx, existing.journalEntryId, req.user.id, "Simple Income Updated");

@@ -6,6 +6,7 @@ import { validateAmount } from "../_utils/amount.js";
 import { isSuperAdmin, getDeletedFilter } from "../_utils/soft-delete.js";
 import { logAudit } from "../_utils/audit.js";
 import { PERMS } from "../_constants/permissions.js";
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from "../_utils/slip-number.js";
 const accountingTxOptions = { maxWait: 1e4, timeout: 3e4 };
 var add_income_default = makeHandler(async (req, res) => {
   const authenticated = await verifyAuth(req, res);
@@ -159,6 +160,10 @@ var add_income_default = makeHandler(async (req, res) => {
         throw err;
       }
       const cleanSubCategory = subCategory && subCategory.trim() ? subCategory.trim() : null;
+      const incomingSlipNo = extractSlipNo(referenceNumber) || extractSlipNo(remarks);
+      if (incomingSlipNo) {
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+      }
       const incomeRecord = await tx.addIncomeRecord.create({
         data: {
           categoryId: category.id,
@@ -207,6 +212,13 @@ var add_income_default = makeHandler(async (req, res) => {
       });
       if (!existing) {
         throw new Error("Income record not found");
+      }
+      const incomingSlipNo = extractSlipNo(referenceNumber) || extractSlipNo(remarks);
+      if (incomingSlipNo) {
+        const ownOldSlip = extractSlipNo(existing.referenceNumber) || extractSlipNo(existing.remarks);
+        const ownOldNorm = normalizeSlipNo(ownOldSlip);
+        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
       }
       if (existing.journalEntryId) {
         try {

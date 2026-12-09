@@ -9,6 +9,7 @@ import { validateAmount } from '../_utils/amount.js';
 import { isWithinMaxLength, maxLengthError } from '../_utils/text-length.js';
 import { PERMS } from '../_constants/permissions.js';
 import { isSuperAdmin, isAdminOrAbove, getDeletedFilter } from '../_utils/soft-delete.js';
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from '../_utils/slip-number.js';
 
 function donationTitleFragment(donationType: string, customType?: string | null): string {
   const map: Record<string, string> = {
@@ -397,6 +398,11 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
             }
           }
 
+          const incomingSlipNo = extractSlipNo(referenceNo) || extractSlipNo(narration);
+          if (incomingSlipNo) {
+            assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+          }
+
           const newReceipt = await tx.donationReceived.create({
             data: {
               receiptNo,
@@ -505,6 +511,13 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       }
       resolvedDonorId = donor.id;
       resolvedDonor = donor;
+    }
+
+    const incomingSlipNo = extractSlipNo(referenceNo) || extractSlipNo(narration);
+    if (incomingSlipNo) {
+      const ownOldNorm = normalizeSlipNo(extractSlipNo(existing.referenceNo) || extractSlipNo(existing.narration));
+      const usedSlips = (await collectUsedSlipNos(prisma)).filter((s) => s !== ownOldNorm);
+      assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
     }
 
     const result = await prisma.$transaction(async (tx) => {

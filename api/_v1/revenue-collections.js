@@ -7,6 +7,7 @@ import { AccountingService } from "../_services/accounting.service.js";
 import { validateAmount } from "../_utils/amount.js";
 import { isValidTransactionDate } from "../_utils/date-range.js";
 import { PERMS } from "../_constants/permissions.js";
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from "../_utils/slip-number.js";
 const accountingTxOptions = { maxWait: 1e4, timeout: 3e4 };
 const ALLOWED_CATEGORIES = ["Zakat", "Fitra", "Membership Fee", "Bus Booking"];
 async function getIncomeAccountForCategory(category, tx) {
@@ -280,6 +281,10 @@ var revenue_collections_default = makeHandler(async (req, res) => {
         select: { receiptNo: true }
       });
       const receiptNo = (lastCollection?.receiptNo || 0) + 1;
+      const incomingSlipNo = extractSlipNo(remarks);
+      if (incomingSlipNo) {
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+      }
       const newItem = await tx.revenueCollection.create({
         data: {
           category,
@@ -415,6 +420,12 @@ var revenue_collections_default = makeHandler(async (req, res) => {
       return res.status(400).json({ error: { message: "Bank account is required for Bank/Cheque payment methods", status: 400 } });
     }
     const updatedItem = await prisma.$transaction(async (tx) => {
+      const incomingSlipNo = extractSlipNo(remarks);
+      if (incomingSlipNo) {
+        const ownOldNorm = normalizeSlipNo(extractSlipNo(existingItem.remarks));
+        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
+      }
       if (existingItem.journalEntryId) {
         try {
           await AccountingService.deleteJournalEntry(tx, existingItem.journalEntryId, req.user.id, `Reversing ${category} for update`);

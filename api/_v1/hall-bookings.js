@@ -568,7 +568,19 @@ var hall_bookings_default = makeHandler(async (req, res) => {
           select: { receiptNo: true }
         });
         const parsedCustomReceiptNo = req.body.receiptNo ? parseInt(req.body.receiptNo, 10) : req.body.slipNo ? parseInt(req.body.slipNo, 10) : null;
-        const receiptNo = parsedCustomReceiptNo && !isNaN(parsedCustomReceiptNo) && parsedCustomReceiptNo > 0 ? parsedCustomReceiptNo : (lastBooking?.receiptNo || 0) + 1;
+        let receiptNo;
+        if (parsedCustomReceiptNo && !isNaN(parsedCustomReceiptNo) && parsedCustomReceiptNo > 0) {
+          const slipTaken = await tx.hallBooking.findFirst({
+            where: { receiptNo: parsedCustomReceiptNo },
+            select: { id: true }
+          });
+          if (slipTaken) {
+            throw Object.assign(new Error(`Slip # ${parsedCustomReceiptNo} is already used by another booking. Please enter a different slip number.`), { status: 409 });
+          }
+          receiptNo = parsedCustomReceiptNo;
+        } else {
+          receiptNo = (lastBooking?.receiptNo || 0) + 1;
+        }
         const bookingDateOnlyStr = bookingDate ? typeof bookingDate === "string" && bookingDate.includes("T") ? bookingDate.split("T")[0] : typeof bookingDate === "string" ? bookingDate : new Date(bookingDate).toISOString().split("T")[0] : null;
         const refundDateOnlyStr = req.body.refundDate ? typeof req.body.refundDate === "string" && req.body.refundDate.includes("T") ? req.body.refundDate.split("T")[0] : typeof req.body.refundDate === "string" ? req.body.refundDate : new Date(req.body.refundDate).toISOString().split("T")[0] : null;
         const requestedCreateStatusFinal = req.body.status || "Confirmed";
@@ -953,6 +965,15 @@ var hall_bookings_default = makeHandler(async (req, res) => {
         const bookingDateOnlyStr = bookingDate ? typeof bookingDate === "string" && bookingDate.includes("T") ? bookingDate.split("T")[0] : typeof bookingDate === "string" ? bookingDate : new Date(bookingDate).toISOString().split("T")[0] : null;
         const refundDateOnlyStr = req.body.refundDate ? typeof req.body.refundDate === "string" && req.body.refundDate.includes("T") ? req.body.refundDate.split("T")[0] : typeof req.body.refundDate === "string" ? req.body.refundDate : new Date(req.body.refundDate).toISOString().split("T")[0] : null;
         const parsedCustomReceiptNo = req.body.receiptNo ? parseInt(req.body.receiptNo, 10) : req.body.slipNo ? parseInt(req.body.slipNo, 10) : void 0;
+        if (parsedCustomReceiptNo && !isNaN(parsedCustomReceiptNo) && parsedCustomReceiptNo > 0) {
+          const slipTaken = await tx.hallBooking.findFirst({
+            where: { receiptNo: parsedCustomReceiptNo, id: { not: id } },
+            select: { id: true }
+          });
+          if (slipTaken) {
+            throw Object.assign(new Error(`Slip # ${parsedCustomReceiptNo} is already used by another booking. Please enter a different slip number.`), { status: 409 });
+          }
+        }
         return await tx.hallBooking.update({
           where: { id },
           data: {

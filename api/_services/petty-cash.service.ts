@@ -4,6 +4,7 @@ import { validateAmount } from '../_utils/amount.js';
 import { isValidTransactionDate } from '../_utils/date-range.js';
 import { isWithinMaxLength } from '../_utils/text-length.js';
 import { BalanceRebuildService } from './balance-rebuild.service.js';
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from '../_utils/slip-number.js';
 
 const prisma = new PrismaClient();
 
@@ -341,6 +342,11 @@ export class PettyCashService {
     const voucherNo = `PCV-${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}-${Math.floor(100000 + Math.random() * 900000)}`;
 
     return await prisma.$transaction(async (tx) => {
+      const incomingSlipNo = extractSlipNo(data.referenceNo) || extractSlipNo(data.narration);
+      if (incomingSlipNo) {
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+      }
+
       // Validate source account exists and is a Cash or Bank Asset account
       const targetSourceAcc = await tx.account.findUnique({
         where: { id: data.sourceAccountId },
@@ -514,6 +520,11 @@ export class PettyCashService {
     const voucherNo = `PCV-${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}-${Math.floor(100000 + Math.random() * 900000)}`;
 
     return await prisma.$transaction(async (tx) => {
+      const incomingSlipNo = extractSlipNo(data.referenceNo) || extractSlipNo(data.narration);
+      if (incomingSlipNo) {
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+      }
+
       // Re-verify Petty Cash Balance inside atomic transaction with database read
       const liveAccount = await tx.account.findUnique({ where: { id: account.id } });
       const liveBalance = new Prisma.Decimal(liveAccount?.currentBalance || 0);
@@ -900,6 +911,13 @@ export class PettyCashService {
     const newSourceAccountId = data.sourceAccountId || pcTx.sourceAccountId;
 
     return await prisma.$transaction(async (tx) => {
+      const incomingSlipNo = extractSlipNo(newReferenceNo) || extractSlipNo(newNarration);
+      if (incomingSlipNo) {
+        const ownOldNorm = normalizeSlipNo(extractSlipNo(pcTx.referenceNo) || extractSlipNo(pcTx.narration));
+        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
+      }
+
       // 1. Revert previous JE impact from Account balances
       if (pcTx.journalEntry) {
         for (const line of pcTx.journalEntry.lines) {

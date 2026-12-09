@@ -16,7 +16,7 @@ import { CNICInput } from '../components/ui/CNICInput';
 import { formatDateDDMMYYYY, getLocalDateString, formatDateToInput } from '../utils/dateUtils';
 import { isGenuineBankAccount } from '../utils/accountFilters';
 
-function ExpenseModal({ isOpen, onClose, onSave, expenseHeads, accounts, editingExpense }) {
+function ExpenseModal({ isOpen, onClose, onSave, expenseHeads, accounts, editingExpense, expenses }) {
   const { journals } = useJournalStore();
   const [form, setForm] = useState({ date: getLocalDateString(new Date()), slipNo: '', expenseHeadId: '', paidTo: '', fatherName: '', cnic: '', mobile: '', description: '', amount: '', paymentMethod: 'CASH', bankAccountId: '', reference: '' });
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -207,6 +207,17 @@ function ExpenseModal({ isOpen, onClose, onSave, expenseHeads, accounts, editing
     }
 
     const trimmedSlip = (form.slipNo || '').trim();
+    if (trimmedSlip) {
+      const slipTaken = (expenses || []).some(e => {
+        if (editingExpense && e.id === editingExpense.id) return false;
+        const existingSlip = resolveVoucherRecipientDetails(e).slipNo;
+        return existingSlip !== '-' && existingSlip.toLowerCase() === trimmedSlip.toLowerCase();
+      });
+      if (slipTaken) {
+        showToast(`Slip # ${trimmedSlip} is already used by another expense. Please enter a different slip number.`, 'error');
+        return;
+      }
+    }
     const finalRef = [trimmedSlip && `SLIP # ${trimmedSlip}`, form.reference].filter(Boolean).join(' | ');
     const finalDescWithSlip = [trimmedSlip && `SLIP #: ${trimmedSlip}`, finalDescription].filter(Boolean).join(' | ');
 
@@ -625,6 +636,7 @@ export const Expenses = () => {
         expenseHeads={expenseHeads}
         accounts={accounts}
         editingExpense={editingExpense}
+        expenses={expenses}
       />
 
       {printExpense && (() => {

@@ -10,6 +10,7 @@ import { AccountingService } from '../_services/accounting.service.js';
 import { FundValidationService } from '../_services/fund-validation.service.js';
 import { PERMS } from '../_constants/permissions.js';
 import { isSuperAdmin, isAdminOrAbove, getDeletedFilter } from '../_utils/soft-delete.js';
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from '../_utils/slip-number.js';
 
 const accountingTxOptions = { maxWait: 10000, timeout: 30000 };
 
@@ -139,6 +140,11 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
     try {
       const result = await prisma.$transaction(async (tx) => {
+        const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
+        if (incomingSlipNo) {
+          assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+        }
+
         const payloadLines = lines.map(l => ({
           accountCode: l.accountCode,
           accountId: l.accountId,
@@ -166,7 +172,8 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
       return res.status(201).json({ status: 201, data: result.journalEntry });
     } catch (err: any) {
-      return res.status(400).json({ error: { message: err.message, status: 400 } });
+      const status = err?.status || 400;
+      return res.status(status).json({ error: { message: err.message, status } });
     }
   }
 
@@ -274,6 +281,16 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         const newRef = reference !== undefined ? reference : je.reference;
         const newDesc = description !== undefined ? description : je.description;
         const newStatus = status || je.status;
+
+        // Slip numbers are unique across the whole system. Exclude this
+        // entry's own previous slip so re-saving it unchanged never clashes
+        // with itself while still blocking a slip another record already owns.
+        const incomingSlipNo = extractSlipNo(newRef) || extractSlipNo(newDesc);
+        if (incomingSlipNo) {
+          const ownOldSlip = normalizeSlipNo(extractSlipNo(je.reference) || extractSlipNo(je.description));
+          const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldSlip);
+          assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
+        }
 
         // Plan the line rewrite (if any) WITHOUT writing yet, so available
         // funds can be validated against the pre-edit state before anything
@@ -445,7 +462,8 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
       return res.status(200).json({ status: 200, data: result });
     } catch (err: any) {
-      return res.status(400).json({ error: { message: err.message, status: 400 } });
+      const status = err?.status || 400;
+      return res.status(status).json({ error: { message: err.message, status } });
     }
   }
 
@@ -508,7 +526,8 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         data: deletedEntries
       });
     } catch (err: any) {
-      return res.status(400).json({ error: { message: err.message, status: 400 } });
+      const status = err?.status || 400;
+      return res.status(status).json({ error: { message: err.message, status } });
     }
   }
 

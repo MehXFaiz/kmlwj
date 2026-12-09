@@ -708,9 +708,15 @@ export const HallBookingForm = () => {
                     <div className="relative">
                       <Hash className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
                       <input {...register('receiptNo', {
-                        pattern: {
-                          value: /^\d*$/,
-                          message: 'Slip # must be a numeric value'
+                        validate: (value) => {
+                          const trimmed = String(value ?? '').trim();
+                          if (!trimmed) return true;
+                          if (!/^\d+$/.test(trimmed)) return 'Slip # must be a numeric value';
+                          const num = parseInt(trimmed, 10);
+                          if (!Number.isFinite(num) || num <= 0) return 'Slip # must be a positive number';
+                          const taken = (bookings || []).some(b => b.id !== id && Number(b.receiptNo) === num);
+                          if (taken) return `Slip # ${num} is already used by another booking`;
+                          return true;
                         }
                       })}
                         type="text"

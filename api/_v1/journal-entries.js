@@ -9,6 +9,7 @@ import { AccountingService } from "../_services/accounting.service.js";
 import { FundValidationService } from "../_services/fund-validation.service.js";
 import { PERMS } from "../_constants/permissions.js";
 import { isSuperAdmin, getDeletedFilter } from "../_utils/soft-delete.js";
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from "../_utils/slip-number.js";
 const accountingTxOptions = { maxWait: 1e4, timeout: 3e4 };
 var journal_entries_default = makeHandler(async (req, res) => {
   const authenticated = await verifyAuth(req, res);
@@ -107,6 +108,10 @@ var journal_entries_default = makeHandler(async (req, res) => {
     }
     try {
       const result = await prisma.$transaction(async (tx) => {
+        const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
+        if (incomingSlipNo) {
+          assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+        }
         const payloadLines = lines.map((l) => ({
           accountCode: l.accountCode,
           accountId: l.accountId,
@@ -131,7 +136,8 @@ var journal_entries_default = makeHandler(async (req, res) => {
       }, accountingTxOptions);
       return res.status(201).json({ status: 201, data: result.journalEntry });
     } catch (err) {
-      return res.status(400).json({ error: { message: err.message, status: 400 } });
+      const status2 = err?.status || 400;
+      return res.status(status2).json({ error: { message: err.message, status: status2 } });
     }
   }
   if (method === "PATCH" || method === "PUT") {
@@ -212,6 +218,12 @@ var journal_entries_default = makeHandler(async (req, res) => {
         const newRef = reference !== void 0 ? reference : je.reference;
         const newDesc = description !== void 0 ? description : je.description;
         const newStatus = status || je.status;
+        const incomingSlipNo = extractSlipNo(newRef) || extractSlipNo(newDesc);
+        if (incomingSlipNo) {
+          const ownOldSlip = normalizeSlipNo(extractSlipNo(je.reference) || extractSlipNo(je.description));
+          const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldSlip);
+          assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
+        }
         let plannedLines = null;
         let mode = null;
         if (amount !== void 0 && !lines && je.lines.length > 0) {
@@ -340,7 +352,8 @@ var journal_entries_default = makeHandler(async (req, res) => {
       await logAudit(req.user.id, "Update Journal Entry", "Journal Entries", null, { id, status, reference, amount }, req.headers["x-forwarded-for"], req.headers["user-agent"]);
       return res.status(200).json({ status: 200, data: result });
     } catch (err) {
-      return res.status(400).json({ error: { message: err.message, status: 400 } });
+      const status2 = err?.status || 400;
+      return res.status(status2).json({ error: { message: err.message, status: status2 } });
     }
   }
   if (method === "DELETE") {
@@ -389,7 +402,8 @@ var journal_entries_default = makeHandler(async (req, res) => {
         data: deletedEntries
       });
     } catch (err) {
-      return res.status(400).json({ error: { message: err.message, status: 400 } });
+      const status = err?.status || 400;
+      return res.status(status).json({ error: { message: err.message, status } });
     }
   }
   return res.status(405).json({ error: { message: "Method Not Allowed", status: 405 } });

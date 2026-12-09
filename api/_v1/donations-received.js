@@ -8,6 +8,7 @@ import { validateAmount } from "../_utils/amount.js";
 import { isWithinMaxLength, maxLengthError } from "../_utils/text-length.js";
 import { PERMS } from "../_constants/permissions.js";
 import { isSuperAdmin, getDeletedFilter } from "../_utils/soft-delete.js";
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from "../_utils/slip-number.js";
 function donationTitleFragment(donationType, customType) {
   const map = {
     ZAKAT: "Zakat",
@@ -343,6 +344,10 @@ var donations_received_default = makeHandler(async (req, res) => {
               journalEntryId = postingResult.journalEntry.id;
             }
           }
+          const incomingSlipNo = extractSlipNo(referenceNo) || extractSlipNo(narration);
+          if (incomingSlipNo) {
+            assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+          }
           const newReceipt = await tx.donationReceived.create({
             data: {
               receiptNo,
@@ -439,6 +444,12 @@ var donations_received_default = makeHandler(async (req, res) => {
       }
       resolvedDonorId = donor.id;
       resolvedDonor = donor;
+    }
+    const incomingSlipNo = extractSlipNo(referenceNo) || extractSlipNo(narration);
+    if (incomingSlipNo) {
+      const ownOldNorm = normalizeSlipNo(extractSlipNo(existing.referenceNo) || extractSlipNo(existing.narration));
+      const usedSlips = (await collectUsedSlipNos(prisma)).filter((s) => s !== ownOldNorm);
+      assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
     }
     const result = await prisma.$transaction(async (tx) => {
       let journalEntryId = existing.journalEntryId;

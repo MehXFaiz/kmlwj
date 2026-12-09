@@ -7,6 +7,7 @@ import { validateAmount } from '../_utils/amount.js';
 import { isSuperAdmin, isAdminOrAbove, getDeletedFilter } from '../_utils/soft-delete.js';
 import { logAudit } from '../_utils/audit.js';
 import { PERMS } from '../_constants/permissions.js';
+import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from '../_utils/slip-number.js';
 
 const accountingTxOptions = { maxWait: 10000, timeout: 30000 };
 
@@ -195,6 +196,11 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
       const cleanSubCategory = subCategory && subCategory.trim() ? subCategory.trim() : null;
 
+      const incomingSlipNo = extractSlipNo(referenceNumber) || extractSlipNo(remarks);
+      if (incomingSlipNo) {
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+      }
+
       const incomeRecord = await tx.addIncomeRecord.create({
         data: {
           categoryId: category.id,
@@ -252,6 +258,14 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
       if (!existing) {
         throw new Error('Income record not found');
+      }
+
+      const incomingSlipNo = extractSlipNo(referenceNumber) || extractSlipNo(remarks);
+      if (incomingSlipNo) {
+        const ownOldSlip = extractSlipNo(existing.referenceNumber) || extractSlipNo(existing.remarks);
+        const ownOldNorm = normalizeSlipNo(ownOldSlip);
+        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
       }
 
       // Delete old journal entry if present

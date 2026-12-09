@@ -727,9 +727,19 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         select: { receiptNo: true },
       });
       const parsedCustomReceiptNo = req.body.receiptNo ? parseInt(req.body.receiptNo, 10) : (req.body.slipNo ? parseInt(req.body.slipNo, 10) : null);
-      const receiptNo = parsedCustomReceiptNo && !isNaN(parsedCustomReceiptNo) && parsedCustomReceiptNo > 0
-        ? parsedCustomReceiptNo
-        : (lastBooking?.receiptNo || 0) + 1;
+      let receiptNo: number;
+      if (parsedCustomReceiptNo && !isNaN(parsedCustomReceiptNo) && parsedCustomReceiptNo > 0) {
+        const slipTaken = await tx.hallBooking.findFirst({
+          where: { receiptNo: parsedCustomReceiptNo },
+          select: { id: true },
+        });
+        if (slipTaken) {
+          throw Object.assign(new Error(`Slip # ${parsedCustomReceiptNo} is already used by another booking. Please enter a different slip number.`), { status: 409 });
+        }
+        receiptNo = parsedCustomReceiptNo;
+      } else {
+        receiptNo = (lastBooking?.receiptNo || 0) + 1;
+      }
 
       const bookingDateOnlyStr = bookingDate
         ? (typeof bookingDate === 'string' && bookingDate.includes('T') ? bookingDate.split('T')[0] : (typeof bookingDate === 'string' ? bookingDate : new Date(bookingDate).toISOString().split('T')[0]))
@@ -1206,6 +1216,15 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           : null;
 
         const parsedCustomReceiptNo = req.body.receiptNo ? parseInt(req.body.receiptNo, 10) : (req.body.slipNo ? parseInt(req.body.slipNo, 10) : undefined);
+        if (parsedCustomReceiptNo && !isNaN(parsedCustomReceiptNo) && parsedCustomReceiptNo > 0) {
+          const slipTaken = await tx.hallBooking.findFirst({
+            where: { receiptNo: parsedCustomReceiptNo, id: { not: id } },
+            select: { id: true },
+          });
+          if (slipTaken) {
+            throw Object.assign(new Error(`Slip # ${parsedCustomReceiptNo} is already used by another booking. Please enter a different slip number.`), { status: 409 });
+          }
+        }
         return await tx.hallBooking.update({
           where: { id },
           data: {
