@@ -726,16 +726,12 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         orderBy: { receiptNo: 'desc' },
         select: { receiptNo: true },
       });
+      // Slip # is a manually-entered reference and the same slip number may
+      // legitimately be reused across bookings, so no uniqueness check is
+      // enforced here (or at the DB level).
       const parsedCustomReceiptNo = req.body.receiptNo ? parseInt(req.body.receiptNo, 10) : (req.body.slipNo ? parseInt(req.body.slipNo, 10) : null);
       let receiptNo: number;
       if (parsedCustomReceiptNo && !isNaN(parsedCustomReceiptNo) && parsedCustomReceiptNo > 0) {
-        const slipTaken = await tx.hallBooking.findFirst({
-          where: { receiptNo: parsedCustomReceiptNo },
-          select: { id: true },
-        });
-        if (slipTaken) {
-          throw Object.assign(new Error(`Slip # ${parsedCustomReceiptNo} is already used by another booking. Please enter a different slip number.`), { status: 409 });
-        }
         receiptNo = parsedCustomReceiptNo;
       } else {
         receiptNo = (lastBooking?.receiptNo || 0) + 1;
@@ -1215,16 +1211,9 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           ? (typeof req.body.refundDate === 'string' && req.body.refundDate.includes('T') ? req.body.refundDate.split('T')[0] : (typeof req.body.refundDate === 'string' ? req.body.refundDate : new Date(req.body.refundDate).toISOString().split('T')[0]))
           : null;
 
+        // Slip # may be duplicated (manually entered), so no uniqueness check
+        // is applied on update either.
         const parsedCustomReceiptNo = req.body.receiptNo ? parseInt(req.body.receiptNo, 10) : (req.body.slipNo ? parseInt(req.body.slipNo, 10) : undefined);
-        if (parsedCustomReceiptNo && !isNaN(parsedCustomReceiptNo) && parsedCustomReceiptNo > 0) {
-          const slipTaken = await tx.hallBooking.findFirst({
-            where: { receiptNo: parsedCustomReceiptNo, id: { not: id } },
-            select: { id: true },
-          });
-          if (slipTaken) {
-            throw Object.assign(new Error(`Slip # ${parsedCustomReceiptNo} is already used by another booking. Please enter a different slip number.`), { status: 409 });
-          }
-        }
         return await tx.hallBooking.update({
           where: { id },
           data: {
