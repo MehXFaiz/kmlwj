@@ -96,6 +96,21 @@ export const TrialBalanceSheet = () => {
   const [fromDate, setFromDate] = useState(() => fiscalYearRange(DEFAULT_FISCAL_YEAR).startDate);
   const [toDate, setToDate] = useState(() => fiscalYearRange(DEFAULT_FISCAL_YEAR).endDate);
 
+  // Month-to-month filter. Picking a month collapses the whole report onto that
+  // single month's window (01 → last day), so the statement shows only that
+  // month's Income and Expense activity. Empty string = no month narrowing
+  // (the From/To range stays in charge).
+  const [monthFilter, setMonthFilter] = useState('');
+
+  const handleMonthFilterChange = (value) => {
+    setMonthFilter(value);
+    if (!value) return;
+    const [y, m] = value.split('-').map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    setFromDate(`${value}-01`);
+    setToDate(`${value}-${String(lastDay).padStart(2, '0')}`);
+  };
+
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState(null);
 
@@ -874,11 +889,20 @@ export const TrialBalanceSheet = () => {
         <CardContent className="p-4 flex flex-col sm:flex-row items-end justify-between gap-4">
           <div className="flex flex-wrap items-center gap-4 w-full">
             <div className="flex flex-col gap-1.5 flex-1 min-w-[130px] sm:flex-none">
+              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Month</label>
+              <input
+                type="month"
+                value={monthFilter}
+                onChange={(e) => handleMonthFilterChange(e.target.value)}
+                className="w-full sm:w-44 bg-slate-950/60 border border-slate-800 rounded-xl text-xs py-2 px-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 flex-1 min-w-[130px] sm:flex-none">
               <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">From Date</label>
               <DateInput
                 type="date"
                 value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
+                onChange={(e) => { setMonthFilter(''); setFromDate(e.target.value); }}
                 className="w-full sm:w-44 bg-slate-950/60 border border-slate-800 rounded-xl text-xs py-2 px-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
               />
             </div>
@@ -887,14 +911,14 @@ export const TrialBalanceSheet = () => {
               <DateInput
                 type="date"
                 value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
+                onChange={(e) => { setMonthFilter(''); setToDate(e.target.value); }}
                 className="w-full sm:w-44 bg-slate-950/60 border border-slate-800 rounded-xl text-xs py-2 px-3 text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/30"
               />
             </div>
-            {(fromDate || toDate) && (
+            {(fromDate || toDate || monthFilter) && (
               <button
                 type="button"
-                onClick={() => { setFromDate(''); setToDate(''); }}
+                onClick={() => { setMonthFilter(''); setFromDate(''); setToDate(''); }}
                 className="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs font-semibold text-amber-400 hover:text-amber-300 transition-colors cursor-pointer self-end"
               >
                 Clear Dates
