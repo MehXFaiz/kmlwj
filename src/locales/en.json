@@ -35,6 +35,8 @@
     "invoicesHint": "Bills & receipts",
     "members": "Community Members",
     "membersHint": "Manage Jamia member registrations & records",
+    "membershipFees": "Membership Fees",
+    "membershipFeesHint": "Manage member fee contributions & annual renewals",
     "reports": "Reports",
     "incomeStatement": "Income Statement",
     "incomeStatementHint": "Revenue vs expenses",

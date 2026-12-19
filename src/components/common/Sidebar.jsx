@@ -233,7 +233,7 @@ export const Sidebar = ({ isMobileOpen, setIsMobileOpen, isCollapsed, setIsColla
     {
       title: t('sidebar.invoicesClients'),
       items: [
-        { name: t('sidebar.members', 'Community Members'), hint: t('sidebar.membersHint', 'Manage Jamia member registrations & records'), icon: Users, path: '/members', module: 'members' },
+        { name: t('sidebar.membershipFees', 'Membership Fees'), hint: t('sidebar.membershipFeesHint', 'Manage member fee contributions & annual renewals'), icon: DollarSign, path: '/membership-fees', module: 'revenueCollections' },
         { name: 'Membership Cards', hint: 'Generate & print CR80 membership ID cards', icon: CreditCard, path: '/membership-cards', module: 'membership' },
         { name: 'Zakat Cards', hint: 'Issue & print Zakat disbursement cards', icon: CreditCard, path: '/zakat-cards', module: 'zakatCards' },
         { name: 'Monthly Financial Support Cards', hint: 'Issue & print bilingual financial support cards', icon: CreditCard, path: '/monthly-donation-cards', module: 'zakatCards' },
