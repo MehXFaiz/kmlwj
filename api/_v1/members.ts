@@ -24,19 +24,30 @@ function trimIfProvided(v: unknown): string | null | undefined {
 
 const MEMBER_NO_PREFIX = 'KML-';
 
-async function nextMemberNo(): Promise<string> {
+async function nextMemberNo(offset = 0): Promise<string> {
   // Soft-deleted members still occupy their unique memberNo, so they must be
   // included when computing the next number — otherwise we keep regenerating a
   // memberNo that collides with a deleted row (P2002 on Member_memberNo_key).
   const existing = await runWithDeleted(() => prisma.member.findMany({
-    where: { memberNo: { startsWith: MEMBER_NO_PREFIX } },
+    where: { memberNo: { not: null } },
     select: { memberNo: true },
   }));
-  const maxNum = existing.reduce((max, m) => {
-    const n = parseInt(m.memberNo!.slice(MEMBER_NO_PREFIX.length), 10);
-    return Number.isFinite(n) && n > max ? n : max;
-  }, 0);
-  return `${MEMBER_NO_PREFIX}${String(maxNum + 1).padStart(4, '0')}`;
+  const usedSet = new Set<string>();
+  let maxNum = 0;
+  for (const m of existing) {
+    if (!m.memberNo) continue;
+    const upper = m.memberNo.trim().toUpperCase();
+    usedSet.add(upper);
+    if (upper.startsWith(MEMBER_NO_PREFIX)) {
+      const n = parseInt(upper.slice(MEMBER_NO_PREFIX.length), 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  let next = maxNum + 1 + offset;
+  while (usedSet.has(`${MEMBER_NO_PREFIX}${String(next).padStart(4, '0')}`)) {
+    next++;
+  }
+  return `${MEMBER_NO_PREFIX}${String(next).padStart(4, '0')}`;
 }
 
 function isUniqueViolation(err: any): boolean {
@@ -55,8 +66,8 @@ function uniqueConflictTarget(err: any): string {
 }
 
 async function assignMemberNo(memberId: string): Promise<string> {
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    const candidate = await nextMemberNo();
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    const candidate = await nextMemberNo(attempt - 1);
     try {
       const updated = await prisma.member.updateMany({
         where: { id: memberId, memberNo: null },
@@ -205,7 +216,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
     let newMember;
     for (let attempt = 1; ; attempt++) {
-      const memberNoToUse = (memberNo && String(memberNo).trim()) || await nextMemberNo();
+      const memberNoToUse = (memberNo && String(memberNo).trim()) || await nextMemberNo(attempt - 1);
       try {
         newMember = await prisma.member.create({
           data: {
@@ -238,11 +249,16 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         break;
       } catch (err: any) {
         const conflictTarget = uniqueConflictTarget(err);
-        if (isUniqueViolation(err) && !memberNo && attempt < 5 && conflictTarget.includes('memberNo')) {
+        if (isUniqueViolation(err) && !memberNo && attempt < 8 && conflictTarget.includes('memberNo')) {
           continue;
         }
         if (isUniqueViolation(err)) {
-          return res.status(400).json({ error: { message: `A member with this ${conflictTarget || 'field'} already exists.`, status: 400 } });
+          const friendlyField = conflictTarget.includes('memberNo')
+            ? 'membership number'
+            : conflictTarget.includes('cnic')
+              ? 'CNIC'
+              : (conflictTarget || 'field');
+          return res.status(400).json({ error: { message: `A member with this ${friendlyField} already exists.`, status: 400 } });
         }
         throw err;
       }

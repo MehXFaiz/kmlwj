@@ -80,16 +80,27 @@ function extractRemarkField(remarks: unknown, label: string): string | null {
   return match ? trimOrNull(match[1]) : null;
 }
 
-async function nextMemberNo(tx: any): Promise<string> {
+async function nextMemberNo(tx: any, offset = 0): Promise<string> {
   const existing = await runWithDeleted(() => tx.member.findMany({
-    where: { memberNo: { startsWith: MEMBER_NO_PREFIX } },
+    where: { memberNo: { not: null } },
     select: { memberNo: true },
   }));
-  const maxNum = existing.reduce((max: number, m: any) => {
-    const n = parseInt(m.memberNo!.slice(MEMBER_NO_PREFIX.length), 10);
-    return Number.isFinite(n) && n > max ? n : max;
-  }, 0);
-  return `${MEMBER_NO_PREFIX}${String(maxNum + 1).padStart(4, '0')}`;
+  const usedSet = new Set<string>();
+  let maxNum = 0;
+  for (const m of existing) {
+    if (!m.memberNo) continue;
+    const upper = m.memberNo.trim().toUpperCase();
+    usedSet.add(upper);
+    if (upper.startsWith(MEMBER_NO_PREFIX)) {
+      const n = parseInt(upper.slice(MEMBER_NO_PREFIX.length), 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  let next = maxNum + 1 + offset;
+  while (usedSet.has(`${MEMBER_NO_PREFIX}${String(next).padStart(4, '0')}`)) {
+    next++;
+  }
+  return `${MEMBER_NO_PREFIX}${String(next).padStart(4, '0')}`;
 }
 
 async function syncMembershipFeeMember(tx: any, params: {
@@ -200,7 +211,7 @@ async function syncMembershipFeeMember(tx: any, params: {
   for (let attempt = 1; ; attempt++) {
     const assignedNo = candidateMemberNo && attempt === 1
       ? candidateMemberNo
-      : await nextMemberNo(tx);
+      : await nextMemberNo(tx, attempt - 1);
     try {
       return await tx.member.create({
         data: {
