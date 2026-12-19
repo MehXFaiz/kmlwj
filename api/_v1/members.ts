@@ -40,6 +40,17 @@ function isUniqueViolation(err: any): boolean {
   return err?.code === 'P2002';
 }
 
+// Prisma returns `meta.target` as a string[] on SQL, but as a string (or object)
+// on other connectors such as MongoDB. Normalise it before reading so we never
+// crash on `.join`/`.includes`.
+function uniqueConflictTarget(err: any): string {
+  const target = err?.meta?.target;
+  if (Array.isArray(target)) return target.join(', ');
+  if (typeof target === 'string') return target;
+  if (target && typeof target === 'object') return Object.keys(target).join(', ');
+  return '';
+}
+
 async function assignMemberNo(memberId: string): Promise<string> {
   for (let attempt = 1; attempt <= 5; attempt++) {
     const candidate = await nextMemberNo();
@@ -223,13 +234,12 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         });
         break;
       } catch (err: any) {
-        if (isUniqueViolation(err) && !memberNo && attempt < 5 &&
-            (err.meta?.target as string[] | undefined)?.includes('memberNo')) {
+        const conflictTarget = uniqueConflictTarget(err);
+        if (isUniqueViolation(err) && !memberNo && attempt < 5 && conflictTarget.includes('memberNo')) {
           continue;
         }
         if (isUniqueViolation(err)) {
-          const target = (err.meta?.target as string[] | undefined)?.join(', ') || 'field';
-          return res.status(400).json({ error: { message: `A member with this ${target} already exists.`, status: 400 } });
+          return res.status(400).json({ error: { message: `A member with this ${conflictTarget || 'field'} already exists.`, status: 400 } });
         }
         throw err;
       }

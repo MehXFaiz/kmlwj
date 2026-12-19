@@ -33,6 +33,16 @@ async function nextMemberNo() {
 function isUniqueViolation(err) {
   return err?.code === "P2002";
 }
+// Prisma returns `meta.target` as a string[] on SQL, but as a string (or object)
+// on other connectors such as MongoDB. Normalise it before reading so we never
+// crash on `.join`/`.includes`.
+function uniqueConflictTarget(err) {
+  const target = err?.meta?.target;
+  if (Array.isArray(target)) return target.join(", ");
+  if (typeof target === "string") return target;
+  if (target && typeof target === "object") return Object.keys(target).join(", ");
+  return "";
+}
 async function assignMemberNo(memberId) {
   for (let attempt = 1; attempt <= 5; attempt++) {
     const candidate = await nextMemberNo();
@@ -223,12 +233,12 @@ var members_default = makeHandler(async (req, res) => {
         });
         break;
       } catch (err) {
-        if (isUniqueViolation(err) && !memberNo && attempt < 5 && err.meta?.target?.includes("memberNo")) {
+        const conflictTarget = uniqueConflictTarget(err);
+        if (isUniqueViolation(err) && !memberNo && attempt < 5 && conflictTarget.includes("memberNo")) {
           continue;
         }
         if (isUniqueViolation(err)) {
-          const target = err.meta?.target?.join(", ") || "field";
-          return res.status(400).json({ error: { message: `A member with this ${target} already exists.`, status: 400 } });
+          return res.status(400).json({ error: { message: `A member with this ${conflictTarget || "field"} already exists.`, status: 400 } });
         }
         throw err;
       }
