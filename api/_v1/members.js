@@ -5,7 +5,7 @@ import { prisma } from "../_prisma.js";
 import { logAudit } from "../_utils/audit.js";
 import { logger } from "../_utils/logger.js";
 import { PERMS } from "../_constants/permissions.js";
-import { isSuperAdmin, getDeletedFilter } from "../_utils/soft-delete.js";
+import { isSuperAdmin, getDeletedFilter, runWithDeleted } from "../_utils/soft-delete.js";
 import { createMemberSchema, updateMemberSchema } from "../_schemas/members.schema.js";
 import { AccountingService } from "../_services/accounting.service.js";
 import { assertSlipNoAvailable, collectUsedSlipNos, normalizeSlipNo } from "../_utils/slip-number.js";
@@ -20,10 +20,13 @@ function trimIfProvided(v) {
 }
 const MEMBER_NO_PREFIX = "KML-";
 async function nextMemberNo() {
-  const existing = await prisma.member.findMany({
+  // Soft-deleted members still occupy their unique memberNo, so they must be
+  // included when computing the next number. Otherwise we keep regenerating a
+  // memberNo that collides with a deleted row (P2002 on Member_memberNo_key).
+  const existing = await runWithDeleted(() => prisma.member.findMany({
     where: { memberNo: { startsWith: MEMBER_NO_PREFIX } },
     select: { memberNo: true }
-  });
+  }));
   const maxNum = existing.reduce((max, m) => {
     const n = parseInt(m.memberNo.slice(MEMBER_NO_PREFIX.length), 10);
     return Number.isFinite(n) && n > max ? n : max;
