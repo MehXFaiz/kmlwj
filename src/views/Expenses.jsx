@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { DateInput } from '../components/ui/DateInput';
 import { useSimpleExpenseStore } from '../store/simpleExpenseStore';
 import { useExpenseStore } from '../store/expenseStore';
@@ -523,6 +523,9 @@ export const Expenses = () => {
   const [editingExpense, setEditingExpense] = useState(null);
   const [printExpense, setPrintExpense] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [period, setPeriod] = useState('all');
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [selectedDay, setSelectedDay] = useState('');
   const [isImporting, setIsImporting] = useState(false);
   const importInputRef = useRef(null);
 
@@ -532,12 +535,59 @@ export const Expenses = () => {
     fetchAccounts();
   }, [fetchExpenses, fetchHeads, fetchAccounts]);
 
-  const filteredExpenses = expenses.filter(exp => 
+  // Month-to-month / daily / trailing-months window — mirrors the Hall Booking filter.
+  const dateRange = useMemo(() => {
+    if (period === 'day' && selectedDay) {
+      const nextDay = new Date(`${selectedDay}T00:00:00`);
+      nextDay.setDate(nextDay.getDate() + 1);
+      return { startDate: selectedDay, endDate: nextDay.toISOString().slice(0, 10) };
+    }
+    if (period === 'month' && selectedMonth) {
+      const [year, month] = selectedMonth.split('-').map(Number);
+      const nextMonth = new Date(Date.UTC(year, month, 1));
+      return { startDate: `${selectedMonth}-01`, endDate: nextMonth.toISOString().slice(0, 10) };
+    }
+    if (period === '3months' || period === '6months') {
+      const monthCount = period === '3months' ? 3 : 6;
+      const currentMonth = new Date();
+      const start = new Date(Date.UTC(currentMonth.getFullYear(), currentMonth.getMonth() - monthCount + 1, 1));
+      const end = new Date(Date.UTC(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
+      return { startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10) };
+    }
+    return {};
+  }, [period, selectedMonth, selectedDay]);
+
+  const periodExpenses = useMemo(() => {
+    const { startDate, endDate } = dateRange;
+    if (!startDate && !endDate) return expenses;
+    return expenses.filter(exp => {
+      const day = String(exp.date || '').slice(0, 10);
+      if (!day) return false;
+      if (startDate && day < startDate) return false;
+      if (endDate && day >= endDate) return false;
+      return true;
+    });
+  }, [expenses, dateRange]);
+
+  const filteredExpenses = useMemo(() => periodExpenses.filter(exp =>
     exp.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     exp.expenseHead?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     exp.paidTo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     exp.reference?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  ), [periodExpenses, searchTerm]);
+
+  const monthlyTotals = useMemo(() => {
+    const byMonth = new Map();
+    for (const exp of filteredExpenses) {
+      const monthKey = String(exp.date || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(monthKey)) continue;
+      const row = byMonth.get(monthKey) || { month: monthKey, total: 0, count: 0 };
+      row.total += Number(exp.amount || 0);
+      row.count += 1;
+      byMonth.set(monthKey, row);
+    }
+    return Array.from(byMonth.values()).sort((a, b) => b.month.localeCompare(a.month));
+  }, [filteredExpenses]);
 
   const handleExport = () => {
     const rows = filteredExpenses.map(expense => {
@@ -695,7 +745,59 @@ export const Expenses = () => {
           <input type="text" placeholder="Search expenses..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-slate-900/50 border border-slate-800 text-sm text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-red-500/50 focus:ring-1 focus:ring-red-500/50 transition-all" />
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={period} onChange={e => setPeriod(e.target.value)}
+            className="rounded-xl bg-slate-900/50 border border-slate-800 px-3 py-2.5 text-xs text-slate-300 focus:outline-none focus:border-red-500/50">
+            <option value="all">All dates</option>
+            <option value="month">Monthly expense</option>
+            <option value="3months">Last 3 months</option>
+            <option value="6months">Last 6 months</option>
+            <option value="day">Daily expense</option>
+          </select>
+          {period === 'month' && (
+            <input type="month" value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)}
+              className="rounded-xl bg-slate-900/50 border border-slate-800 px-3 py-2.5 text-xs text-slate-300 focus:outline-none focus:border-red-500/50" />
+          )}
+          {period === 'day' && (
+            <DateInput type="date" value={selectedDay} onChange={e => setSelectedDay(e.target.value)}
+              className="rounded-xl bg-slate-900/50 border border-slate-800 px-3 py-2.5 text-xs text-slate-300 focus:outline-none focus:border-red-500/50" />
+          )}
+        </div>
       </div>
+
+      {monthlyTotals.length > 0 && (
+        <div className="rounded-xl border border-slate-800/60 bg-slate-900/30 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-800/80">
+            <h2 className="text-sm font-bold text-slate-200">Month-wise Expense Totals</h2>
+            <p className="text-[11px] text-slate-500 mt-1">Total expense amount by month. Click a month to view it.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] text-left">
+              <thead>
+                <tr className="bg-slate-950/40 text-[10px] uppercase tracking-wider text-slate-500">
+                  <th className="px-5 py-3">Month</th>
+                  <th className="px-5 py-3 text-right">Expenses</th>
+                  <th className="px-5 py-3 text-right">Total Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/50">
+                {monthlyTotals.map(row => (
+                  <tr key={row.month} className="text-xs text-slate-300">
+                    <td className="px-5 py-3 font-semibold">
+                      <button type="button" onClick={() => { setPeriod('month'); setSelectedMonth(row.month); }}
+                        className="text-red-300 hover:text-red-200 hover:underline underline-offset-2">
+                        {new Date(`${row.month}-01T00:00:00`).toLocaleDateString(undefined, { year: 'numeric', month: 'long' })}
+                      </button>
+                    </td>
+                    <td className="px-5 py-3 text-right">{row.count.toLocaleString()}</td>
+                    <td className="px-5 py-3 text-right font-bold text-red-400">Rs {Math.round(row.total).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <div className="rounded-xl border border-slate-800/60 bg-slate-900/30 overflow-hidden">
         {isLoading ? (

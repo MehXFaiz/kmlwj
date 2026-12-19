@@ -585,7 +585,7 @@ function BankVoucherEditModal({ voucher, onClose, onSave }) {
 }
 
 export const BankVouchers = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { vouchers, fetchVouchers, updateVoucher, updateVoucherStatus, deleteVoucher, bulkDeleteVouchers, loading } = useBankVoucherStore();
   const { canEditOrDelete } = useAuthStore();
@@ -594,6 +594,9 @@ export const BankVouchers = () => {
   const confirm = useConfirm();
   
   const [search, setSearch] = useState('');
+  const [period, setPeriod] = useState('all');
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [selectedDay, setSelectedDay] = useState('');
   const [printItem, setPrintItem] = useState(null);
   const [editItem, setEditItem] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
@@ -630,17 +633,47 @@ export const BankVouchers = () => {
     }
   };
 
+  // Month-to-month / daily / trailing-months window — mirrors the Hall Booking filter.
+  const dateRange = useMemo(() => {
+    if (period === 'day' && selectedDay) {
+      const nextDay = new Date(`${selectedDay}T00:00:00`);
+      nextDay.setDate(nextDay.getDate() + 1);
+      return { startDate: selectedDay, endDate: nextDay.toISOString().slice(0, 10) };
+    }
+    if (period === 'month' && selectedMonth) {
+      const [year, month] = selectedMonth.split('-').map(Number);
+      const nextMonth = new Date(Date.UTC(year, month, 1));
+      return { startDate: `${selectedMonth}-01`, endDate: nextMonth.toISOString().slice(0, 10) };
+    }
+    if (period === '3months' || period === '6months') {
+      const monthCount = period === '3months' ? 3 : 6;
+      const currentMonth = new Date();
+      const start = new Date(Date.UTC(currentMonth.getFullYear(), currentMonth.getMonth() - monthCount + 1, 1));
+      const end = new Date(Date.UTC(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
+      return { startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10) };
+    }
+    return {};
+  }, [period, selectedMonth, selectedDay]);
+
   const filtered = useMemo(() => {
     const query = search.toLowerCase();
+    const { startDate, endDate } = dateRange;
     return vouchers.filter(v => {
       const belongsToTab = activeTab === 'transfers' ? v.voucherType === 'BT' : v.voucherType !== 'BT';
+      if (!belongsToTab) return false;
+      if (startDate || endDate) {
+        const day = String(v.postingDate || v.date || '').slice(0, 10);
+        if (!day) return false;
+        if (startDate && day < startDate) return false;
+        if (endDate && day >= endDate) return false;
+      }
       const matchesSearch =
         (v.voucherNo || '').toLowerCase().includes(query) ||
         (v.reference || '').toLowerCase().includes(query) ||
         (v.description || '').toLowerCase().includes(query);
-      return belongsToTab && matchesSearch;
+      return matchesSearch;
     });
-  }, [vouchers, search, activeTab]);
+  }, [vouchers, search, activeTab, dateRange]);
 
   const getVoucherTotal = (v) => {
     if (!v.lines || !Array.isArray(v.lines)) return 0;
@@ -651,6 +684,19 @@ export const BankVouchers = () => {
     () => filtered.reduce((sum, v) => sum + getVoucherTotal(v), 0),
     [filtered]
   );
+
+  const monthlyTotals = useMemo(() => {
+    const byMonth = new Map();
+    for (const v of filtered) {
+      const monthKey = String(v.postingDate || v.date || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(monthKey)) continue;
+      const row = byMonth.get(monthKey) || { month: monthKey, total: 0, count: 0 };
+      row.total += getVoucherTotal(v);
+      row.count += 1;
+      byMonth.set(monthKey, row);
+    }
+    return Array.from(byMonth.values()).sort((a, b) => b.month.localeCompare(a.month));
+  }, [filtered]);
 
   const handleExport = () => {
     const rows = filtered.map(v => {
@@ -1009,6 +1055,60 @@ export const BankVouchers = () => {
           </span>
         </div>
       </div>
+
+      {/* Month-wise filter — mirrors Hall Booking */}
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={period} onChange={e => setPeriod(e.target.value)}
+          className="rounded-xl bg-slate-900/60 border border-slate-800/80 px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-amber-500/50">
+          <option value="all">All dates</option>
+          <option value="month">{activeTab === 'transfers' ? 'Monthly transfers' : 'Monthly payments'}</option>
+          <option value="3months">Last 3 months</option>
+          <option value="6months">Last 6 months</option>
+          <option value="day">Daily</option>
+        </select>
+        {period === 'month' && (
+          <input type="month" value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)}
+            className="rounded-xl bg-slate-900/60 border border-slate-800/80 px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-amber-500/50" />
+        )}
+        {period === 'day' && (
+          <DateInput type="date" value={selectedDay} onChange={e => setSelectedDay(e.target.value)}
+            className="rounded-xl bg-slate-900/60 border border-slate-800/80 px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-amber-500/50" />
+        )}
+      </div>
+
+      {monthlyTotals.length > 0 && (
+        <section className="rounded-2xl border border-slate-800/60 bg-slate-900/50 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-800/80">
+            <h2 className="text-sm font-bold text-slate-200">{activeTab === 'transfers' ? 'Month-wise Transfer Amounts' : 'Month-wise Payment Amounts'}</h2>
+            <p className="text-[11px] text-slate-500 mt-1">Net {activeTab === 'transfers' ? 'transfer' : 'payment'} amount by month. Click a month to view it.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] text-left">
+              <thead>
+                <tr className="bg-slate-950/40 text-[10px] uppercase tracking-wider text-slate-500">
+                  <th className="px-5 py-3">Month</th>
+                  <th className="px-5 py-3 text-right">{activeTab === 'transfers' ? 'Transfers' : 'Payments'}</th>
+                  <th className="px-5 py-3 text-right">Total Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/50">
+                {monthlyTotals.map(row => (
+                  <tr key={row.month} className="text-xs text-slate-300">
+                    <td className="px-5 py-3 font-semibold">
+                      <button type="button" onClick={() => { setPeriod('month'); setSelectedMonth(row.month); }}
+                        className={`hover:underline underline-offset-2 ${activeTab === 'transfers' ? 'text-emerald-300 hover:text-emerald-200' : 'text-amber-300 hover:text-amber-200'}`}>
+                        {new Date(`${row.month}-01T00:00:00`).toLocaleDateString(i18n.language, { year: 'numeric', month: 'long' })}
+                      </button>
+                    </td>
+                    <td className="px-5 py-3 text-right">{row.count.toLocaleString()}</td>
+                    <td className={`px-5 py-3 text-right font-bold ${activeTab === 'transfers' ? 'text-emerald-300' : 'text-amber-300'}`}>Rs {Math.round(row.total).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Grid Card View Container (Reference Style) */}
       <div className="mt-2">
