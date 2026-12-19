@@ -20,11 +20,8 @@ function trimIfProvided(v) {
 }
 const MEMBER_NO_PREFIX = "KML-";
 async function nextMemberNo(offset = 0) {
-  // Soft-deleted members still occupy their unique memberNo, so they must be
-  // included when computing the next number. Otherwise we keep regenerating a
-  // memberNo that collides with a deleted row (P2002 on Member_memberNo_key).
   const existing = await runWithDeleted(() => prisma.member.findMany({
-    where: { memberNo: { not: null } },
+    where: { isDeleted: void 0, memberNo: { not: null } },
     select: { memberNo: true }
   }));
   const usedSet = /* @__PURE__ */ new Set();
@@ -43,6 +40,38 @@ async function nextMemberNo(offset = 0) {
     next++;
   }
   return `${MEMBER_NO_PREFIX}${String(next).padStart(4, "0")}`;
+}
+
+async function purgeSoftDeletedMemberConflict(conflictTarget, memberNoValue, cnicValue) {
+  const orConditions = [];
+  if (conflictTarget.includes("memberNo") && memberNoValue) {
+    orConditions.push({ memberNo: memberNoValue });
+  }
+  if (conflictTarget.includes("cnic") && cnicValue) {
+    orConditions.push({ cnic: cnicValue });
+  }
+  if (orConditions.length === 0) return false;
+  const deletedConflict = await runWithDeleted(() => prisma.member.findFirst({
+    where: { isDeleted: true, OR: orConditions },
+    select: { id: true }
+  }));
+  if (!deletedConflict) return false;
+  await prisma.$transaction(async (tx) => {
+    await tx.revenueCollection.updateMany({
+      where: { memberId: deletedConflict.id },
+      data: { memberId: null }
+    });
+    await tx.familyRelationship.deleteMany({
+      where: { OR: [{ memberId: deletedConflict.id }, { relatedMemberId: deletedConflict.id }] }
+    });
+    await tx.zakatCard.deleteMany({
+      where: { memberId: deletedConflict.id }
+    });
+    await tx.member.delete({
+      where: { id: deletedConflict.id }
+    });
+  });
+  return true;
 }
 function isUniqueViolation(err) {
   return err?.code === "P2002";
@@ -248,8 +277,13 @@ var members_default = makeHandler(async (req, res) => {
         break;
       } catch (err) {
         const conflictTarget = uniqueConflictTarget(err);
-        if (isUniqueViolation(err) && !memberNo && attempt < 8 && conflictTarget.includes("memberNo")) {
-          continue;
+        if (isUniqueViolation(err) && attempt < 25) {
+          if (!memberNo && conflictTarget.includes("memberNo")) {
+            await purgeSoftDeletedMemberConflict(conflictTarget, memberNoToUse, cnic || null);
+            continue;
+          }
+          const purged = await purgeSoftDeletedMemberConflict(conflictTarget, memberNoToUse, cnic || null);
+          if (purged) continue;
         }
         if (isUniqueViolation(err)) {
           const friendlyField = conflictTarget.includes("memberNo") ? "membership number" : conflictTarget.includes("cnic") ? "CNIC" : conflictTarget || "field";

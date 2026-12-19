@@ -82,7 +82,7 @@ function extractRemarkField(remarks: unknown, label: string): string | null {
 
 async function nextMemberNo(tx: any, offset = 0): Promise<string> {
   const existing = await runWithDeleted(() => tx.member.findMany({
-    where: { memberNo: { not: null } },
+    where: { isDeleted: undefined, memberNo: { not: null } },
     select: { memberNo: true },
   }));
   const usedSet = new Set<string>();
@@ -234,7 +234,7 @@ async function syncMembershipFeeMember(tx: any, params: {
         },
       });
     } catch (err: any) {
-      if (err?.code === 'P2002' && attempt < 5) continue;
+      if (err?.code === 'P2002' && attempt < 25) continue;
       throw err;
     }
   }

@@ -67,7 +67,7 @@ function extractRemarkField(remarks, label) {
 
 async function nextMemberNo(tx, offset = 0) {
   const existing = await runWithDeleted(() => tx.member.findMany({
-    where: { memberNo: { not: null } },
+    where: { isDeleted: void 0, memberNo: { not: null } },
     select: { memberNo: true }
   }));
   const usedSet = /* @__PURE__ */ new Set();
@@ -194,7 +194,7 @@ async function syncMembershipFeeMember(tx, params) {
         }
       });
     } catch (err) {
-      if (err?.code === "P2002" && attempt < 5) continue;
+      if (err?.code === "P2002" && attempt < 25) continue;
       throw err;
     }
   }
