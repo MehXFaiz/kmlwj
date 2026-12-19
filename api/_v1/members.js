@@ -42,6 +42,27 @@ async function nextMemberNo(offset = 0) {
   return `${MEMBER_NO_PREFIX}${String(next).padStart(4, "0")}`;
 }
 
+async function ensureSparseCnicIndex() {
+  try {
+    await prisma.$runCommandRaw({
+      dropIndexes: "Member",
+      index: "Member_cnic_key"
+    }).catch(() => {});
+    await prisma.$runCommandRaw({
+      createIndexes: "Member",
+      indexes: [
+        {
+          key: { cnic: 1 },
+          name: "Member_cnic_key",
+          unique: true,
+          sparse: true
+        }
+      ]
+    });
+  } catch {
+  }
+}
+
 async function purgeSoftDeletedMemberConflict(conflictTarget, memberNoValue, cnicValue) {
   const orConditions = [];
   if (conflictTarget.includes("memberNo") && memberNoValue) {
@@ -243,6 +264,7 @@ var members_default = makeHandler(async (req, res) => {
       assertSlipNoAvailable(slipNumber, await collectUsedSlipNos(prisma), "entry");
     }
     let newMember;
+    let cnicToUse = cnic || null;
     for (let attempt = 1; ; attempt++) {
       const memberNoToUse = memberNo && String(memberNo).trim() || await nextMemberNo(attempt - 1);
       try {
@@ -251,7 +273,7 @@ var members_default = makeHandler(async (req, res) => {
             memberNo: memberNoToUse,
             fullName,
             fatherName: fatherName || null,
-            cnic: cnic || null,
+            ...cnicToUse ? { cnic: cnicToUse } : {},
             dob: dob || null,
             address: address || null,
             mobile: mobile || null,
@@ -278,12 +300,19 @@ var members_default = makeHandler(async (req, res) => {
       } catch (err) {
         const conflictTarget = uniqueConflictTarget(err);
         if (isUniqueViolation(err) && attempt < 25) {
-          if (!memberNo && conflictTarget.includes("memberNo")) {
-            await purgeSoftDeletedMemberConflict(conflictTarget, memberNoToUse, cnic || null);
+          const purged = await purgeSoftDeletedMemberConflict(conflictTarget, memberNoToUse, cnicToUse);
+          if (purged) continue;
+          if (conflictTarget.includes("memberNo") && !memberNo) {
             continue;
           }
-          const purged = await purgeSoftDeletedMemberConflict(conflictTarget, memberNoToUse, cnic || null);
-          if (purged) continue;
+          if (conflictTarget.includes("cnic")) {
+            if (cnicToUse) {
+              cnicToUse = null;
+            } else {
+              await ensureSparseCnicIndex();
+            }
+            continue;
+          }
         }
         if (isUniqueViolation(err)) {
           const friendlyField = conflictTarget.includes("memberNo") ? "membership number" : conflictTarget.includes("cnic") ? "CNIC" : conflictTarget || "field";
