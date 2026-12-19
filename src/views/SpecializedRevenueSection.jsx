@@ -295,6 +295,28 @@ export const SpecializedRevenueSection = ({
     event.target.value = '';
     if (!file) return;
 
+    const normKey = (k) => String(k || '').trim().toLowerCase().replace(/[\s_./-]+/g, ' ');
+    const buildNormRow = (row) => {
+      const map = {};
+      for (const [k, v] of Object.entries(row || {})) {
+        const nk = normKey(k);
+        if (nk && (map[nk] === undefined || map[nk] === '')) {
+          map[nk] = v;
+        }
+      }
+      return map;
+    };
+    const getCell = (normRow, candidates) => {
+      for (const c of candidates) {
+        if (!c) continue;
+        const val = normRow[normKey(c)];
+        if (val !== undefined && val !== null && String(val).trim() !== '') {
+          return val;
+        }
+      }
+      return '';
+    };
+
     setIsImporting(true);
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
@@ -302,63 +324,84 @@ export const SpecializedRevenueSection = ({
       const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
       let imported = 0;
       let failed = 0;
+      let firstError = '';
 
-      for (const row of rows) {
-        const itemTitle = String(
-          row[titleLabel] ||
-          row['Booker Name'] ||
-          row['Member Name'] ||
-          row['Donor Name'] ||
-          row['Title'] ||
-          row['Name'] ||
-          ''
-        ).trim();
-        const amount = parseImportedAmount(row['Total Amount'] || row['Amount'] || 0);
-        const eventDateVal = parseImportedDate(
-          row[dateLabel] ||
-          row['Trip Date'] ||
-          row['Fee Date'] ||
-          row['Collection Date'] ||
-          row['Date']
-        );
+      for (const rawRow of rows) {
+        const row = buildNormRow(rawRow);
+        const itemTitle = String(getCell(row, [
+          titleLabel, 'Member Name', 'Full Name', 'Name', 'Donor Name', 'Booker Name', 'Title', 'Member', 'Applicant Name'
+        ])).trim();
+        const rawAmount = getCell(row, [
+          'Total Amount', 'Amount', 'Amount Paid', 'Paid Amount', 'Fee Amount', 'Membership Fee', 'Fees', 'Fee', 'Fee Rate', 'Rate', 'Receipt Amount', 'PKR', 'Rs'
+        ]);
+        const amount = parseImportedAmount(rawAmount);
+        const rawDate = getCell(row, [
+          dateLabel, 'Fee Date', 'Trip Date', 'Collection Date', 'Date', 'Payment Date', 'Receipt Date', 'DOI', 'Issuing Date', 'Start Date', 'Registration Date'
+        ]);
+        const eventDateVal = parseImportedDate(rawDate);
+
         if (!itemTitle || amount <= 0 || !eventDateVal) {
           failed += 1;
+          if (!firstError) {
+            if (!itemTitle) firstError = 'Missing Name / Member Name column';
+            else if (amount <= 0) firstError = 'Missing or zero Amount / Fee column';
+            else firstError = 'Invalid Date column';
+          }
           continue;
         }
 
         try {
-          const rawMethod = String(row['Payment Method'] || 'CASH').trim().toUpperCase();
-          const paymentMethod = ['CASH', 'BANK', 'CHEQUE', 'ONLINE'].includes(rawMethod) ? rawMethod : 'CASH';
+          const rawMethod = String(getCell(row, ['Payment Method', 'Method', 'Mode', 'Payment Mode']) || 'CASH').trim().toUpperCase();
+          const paymentMethod = rawMethod.includes('CHEQUE') || rawMethod.includes('CHECK')
+            ? 'CHEQUE'
+            : (rawMethod.includes('BANK') || rawMethod.includes('ONLINE') ? 'BANK' : 'CASH');
           const defaultBankId = bankAccounts[0]?.id || undefined;
+          const fatherName = String(getCell(row, ['Father Name', 'F. Name', 'F Name', 'Father'])).trim();
+          const gham = String(getCell(row, ['Gham', 'Ghaam', 'Gham Details', 'Gham Name'])).trim();
+          const slipNo = String(getCell(row, ['Slip No', 'Slip #', 'Slip Number', 'SLIP #'])).trim();
+          const rawDob = getCell(row, ['DOB', 'D.O.B', 'Date of Birth']);
+          const dob = rawDob ? parseImportedDate(rawDob) : '';
+          const userRemarks = String(getCell(row, ['Remarks', 'Description', 'Notes'])).trim();
+          const metaRemarks = [
+            slipNo && `SLIP #: ${slipNo}`,
+            fatherName && `Father: ${fatherName}`,
+            gham && `Gham: ${gham}`,
+            userRemarks
+          ].filter(Boolean).join(' | ');
+
           await addCollection({
             category,
             title: itemTitle,
-            subTitle: String(
-              (subTitleLabel && row[subTitleLabel]) ||
-              row['Bus / Vehicle Number'] ||
-              row['Membership ID / CNIC'] ||
-              row['CNIC / ID'] ||
-              ''
-            ).trim(),
-            mobile: String(row.Mobile || row.Phone || '').trim(),
+            subTitle: String(getCell(row, [
+              subTitleLabel, 'Membership ID / CNIC', 'Membership ID', 'Member No', 'Membership No', 'CNIC', 'CNIC / ID', 'Bus / Vehicle Number'
+            ])).trim(),
+            mobile: String(getCell(row, ['Mobile', 'Phone', 'Contact', 'Contact No', 'Mobile No', 'Phone No', 'Cell'])).trim(),
             eventDate: eventDateVal,
-            quantity: Math.max(1, parseImportedAmount((showQty && row[qtyLabel]) || row['Quantity'] || row['Head Count'] || 1)),
-            rate: parseImportedAmount((showRate && row[rateLabel]) || row['Rate'] || row['Fee Rate'] || amount),
-            destination: String((showDest && row[destLabel]) || row['Trip Destination'] || row['Destination'] || '').trim(),
+            quantity: Math.max(1, parseImportedAmount(getCell(row, [qtyLabel, 'Quantity', 'Head Count']) || 1)),
+            rate: parseImportedAmount(getCell(row, [rateLabel, 'Rate', 'Fee Rate']) || amount),
+            destination: String(getCell(row, [destLabel, 'Trip Destination', 'Destination', 'Address', 'Location', 'Area'])).trim(),
             amount,
+            fatherName,
+            gham,
+            slipNo,
+            dob,
             paymentMethod: (paymentMethod === 'BANK' || paymentMethod === 'CHEQUE') && !defaultBankId ? 'CASH' : paymentMethod,
             ...((paymentMethod === 'BANK' || paymentMethod === 'CHEQUE') && defaultBankId ? { bankAccountId: defaultBankId } : {}),
-            remarks: '',
+            remarks: metaRemarks,
             postImmediately: false,
           });
           imported += 1;
-        } catch {
+        } catch (rowErr) {
           failed += 1;
+          if (!firstError) {
+            firstError = rowErr?.response?.data?.error?.message || rowErr?.message || '';
+          }
         }
       }
 
       if (imported > 0) await fetchCollections(category, dateRange);
-      showToast(`Imported ${imported} ${title.toLowerCase()} record(s)${failed ? `, skipped ${failed} row(s)` : ''}`, failed ? 'warning' : 'success');
+      const reasonSuffix = imported === 0 && firstError ? ` (${firstError})` : '';
+      showToast(`Imported ${imported} ${title.toLowerCase()} record(s)${failed ? `, skipped ${failed} row(s)` : ''}${reasonSuffix}`, failed ? 'warning' : 'success');
     } catch (error) {
       showToast(error.message || `Failed to import ${title.toLowerCase()}`, 'error');
     } finally {
