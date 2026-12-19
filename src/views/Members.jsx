@@ -423,7 +423,7 @@ export const Members = () => {
                           <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Fees Paid / Due
                         </span>
                         <span className="font-semibold text-slate-200">
-                          Rs. {(m.totalPaid || 0).toLocaleString()} / <span className="text-amber-400">Rs. {(m.feeAmount != null ? m.feeAmount : 500).toLocaleString()}</span>
+                          Rs. {(m.totalPaid || 0).toLocaleString()} / <span className="text-amber-400">Rs. {(m.feeAmount != null ? m.feeAmount : 300).toLocaleString()}</span>
                         </span>
                       </div>
                       <div className="flex items-center justify-between">

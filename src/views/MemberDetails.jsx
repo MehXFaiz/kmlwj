@@ -324,7 +324,7 @@ export const MemberDetails = () => {
                   <CreditCard className="w-3.5 h-3.5 text-amber-400" /> Standard Fee Rate
                 </span>
                 <p className="text-lg font-bold text-amber-400 mt-1">
-                  Rs. {(member.feeAmount != null ? member.feeAmount : 500).toLocaleString()}
+                  Rs. {(member.feeAmount != null ? member.feeAmount : 300).toLocaleString()}
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5">Annual / Period Fee</p>
               </div>

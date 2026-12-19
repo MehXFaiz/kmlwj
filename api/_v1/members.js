@@ -75,7 +75,7 @@ async function backfillMemberNos(members) {
   return members;
 }
 function enrichMemberFinancials(member) {
-  const feeAmount = member.feeAmount != null ? Number(member.feeAmount) : 500;
+  const feeAmount = member.feeAmount != null ? Number(member.feeAmount) : 300;
   const collections = member.revenueCollections || [];
   const totalPaid = collections.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
   const outstandingBalance = Math.max(0, feeAmount - totalPaid);
@@ -229,7 +229,7 @@ var members_default = makeHandler(async (req, res) => {
             cnicBackUrl: cnicBackUrl || null,
             isActive: isActive !== void 0 ? Boolean(isActive) : true,
             membershipType: membershipType || "Regular",
-            feeAmount: feeAmount !== void 0 ? feeAmount : 500,
+            feeAmount: feeAmount !== void 0 ? feeAmount : 300,
             startDate: startDate || null,
             expiryDate: expiryDate || null
           }

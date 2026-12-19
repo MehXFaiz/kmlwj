@@ -204,8 +204,8 @@ export const SpecializedRevenueForm = ({
       mobile: member.mobile || '',
       gham: member.ghamName || member.gham || member.fatherGham || '',
       destination: member.address || [member.area, member.city].filter(Boolean).join(', ') || '',
-      rate: prev.rate || member.feeAmount || 500,
-      amount: prev.amount || (member.outstandingBalance > 0 ? member.outstandingBalance : (member.feeAmount || 500))
+      rate: prev.rate || member.feeAmount || 300,
+      amount: prev.amount || (member.outstandingBalance > 0 ? member.outstandingBalance : (member.feeAmount || 300))
     }));
     setMemberSearch(member.fullName || '');
     setMemberDropdownOpen(false);

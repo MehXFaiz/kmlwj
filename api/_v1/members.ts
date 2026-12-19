@@ -85,7 +85,7 @@ async function backfillMemberNos<T extends { id: string; memberNo: string | null
 }
 
 export function enrichMemberFinancials(member: any) {
-  const feeAmount = member.feeAmount != null ? Number(member.feeAmount) : 500;
+  const feeAmount = member.feeAmount != null ? Number(member.feeAmount) : 300;
   const collections = member.revenueCollections || [];
   const totalPaid = collections.reduce((sum: number, c: any) => sum + (Number(c.amount) || 0), 0);
   const outstandingBalance = Math.max(0, feeAmount - totalPaid);
@@ -230,7 +230,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
             cnicBackUrl: cnicBackUrl || null,
             isActive: isActive !== undefined ? Boolean(isActive) : true,
             membershipType: membershipType || 'Regular',
-            feeAmount: feeAmount !== undefined ? feeAmount : 500,
+            feeAmount: feeAmount !== undefined ? feeAmount : 300,
             startDate: startDate || null,
             expiryDate: expiryDate || null,
           },
