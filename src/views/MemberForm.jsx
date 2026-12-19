@@ -386,7 +386,7 @@ export const MemberForm = () => {
               </div>
               <div className="border-t border-amber-500/20 my-4" />
               <p className="text-xs text-slate-500 leading-relaxed">
-                Fields marked with <span className="text-red-400 font-bold">*</span> are mandatory (Only Name and Father's Name are compulsory).
+                Fields marked with <span className="text-red-400 font-bold">*</span> are mandatory (Only Full Member Name is compulsory).
               </p>
             </div>
           </div>
@@ -413,9 +413,9 @@ export const MemberForm = () => {
                 </div>
 
                 <div>
-                  <label className={labelClass}>Father's Name *</label>
+                  <label className={labelClass}>Father's Name</label>
                   <input
-                    {...register('fatherName', { required: "Father's name is required" })}
+                    {...register('fatherName')}
                     onChange={handleTextFieldChange('fatherName', 'letters', 80)}
                     placeholder="Ahmed Khan"
                     className={inputClass(errors.fatherName)}
