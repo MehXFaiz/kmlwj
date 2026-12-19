@@ -48,7 +48,146 @@ async function getIncomeAccountForCategory(category, tx) {
   }
   return acc;
 }
-import { isSuperAdmin, getDeletedFilter } from "../_utils/soft-delete.js";
+import { isSuperAdmin, getDeletedFilter, runWithDeleted } from "../_utils/soft-delete.js";
+
+const MEMBER_NO_PREFIX = "KML-";
+
+function trimOrNull(v) {
+  if (v === void 0 || v === null) return null;
+  const trimmed = String(v).trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function extractRemarkField(remarks, label) {
+  if (!remarks || typeof remarks !== "string") return null;
+  const regex = new RegExp(`${label}:\\s*([^|\\n]+)`, "i");
+  const match = remarks.match(regex);
+  return match ? trimOrNull(match[1]) : null;
+}
+
+async function nextMemberNo(tx) {
+  const existing = await runWithDeleted(() => tx.member.findMany({
+    where: { memberNo: { startsWith: MEMBER_NO_PREFIX } },
+    select: { memberNo: true }
+  }));
+  const maxNum = existing.reduce((max, m) => {
+    const n = parseInt(m.memberNo.slice(MEMBER_NO_PREFIX.length), 10);
+    return Number.isFinite(n) && n > max ? n : max;
+  }, 0);
+  return `${MEMBER_NO_PREFIX}${String(maxNum + 1).padStart(4, "0")}`;
+}
+
+async function syncMembershipFeeMember(tx, params) {
+  let fullName = params.title.trim();
+  let fatherName = trimOrNull(params.fatherName) || extractRemarkField(params.remarks, "Father");
+  if (!fatherName && /s\/o/i.test(fullName)) {
+    const parts = fullName.split(/s\/o/i);
+    fullName = parts[0].trim();
+    fatherName = trimOrNull(parts[1]?.replace(/late/i, ""));
+  }
+  const ghamName = trimOrNull(params.gham) || trimOrNull(params.ghamName) || extractRemarkField(params.remarks, "Gham");
+  const slipNumber = trimOrNull(params.slipNo) || extractSlipNo(params.remarks);
+  const dob = trimOrNull(params.dob);
+  const address = trimOrNull(params.destination);
+  const mobile = trimOrNull(params.mobile);
+  const rawSubTitle = trimOrNull(params.subTitle);
+  const subTitleDigits = rawSubTitle ? rawSubTitle.replace(/[-\s]/g, "") : "";
+  const normalizedCnic = /^\d{13}$/.test(subTitleDigits) ? subTitleDigits : null;
+  const candidateMemberNo = rawSubTitle && !normalizedCnic && /^KML-/i.test(rawSubTitle) ? rawSubTitle.toUpperCase() : null;
+  const parsedEventDate = params.eventDate ? new Date(params.eventDate) : new Date();
+  const safeEventDate = isNaN(parsedEventDate.getTime()) ? new Date() : parsedEventDate;
+  const eventDateStr = safeEventDate.toISOString().split("T")[0];
+  const expiryDateStr = `${safeEventDate.getFullYear() + 1}-06-30`;
+  const feeAmount = params.rate ? parseFloat(String(params.rate)) : params.amount;
+
+  let member = null;
+  if (params.memberId) {
+    member = await tx.member.findUnique({ where: { id: params.memberId } });
+  }
+  if (!member && candidateMemberNo) {
+    member = await tx.member.findFirst({
+      where: { memberNo: candidateMemberNo, isDeleted: false }
+    });
+  }
+  if (!member && normalizedCnic) {
+    member = await tx.member.findFirst({
+      where: { cnic: normalizedCnic, isDeleted: false }
+    });
+  }
+  if (!member && mobile && fullName) {
+    member = await tx.member.findFirst({
+      where: {
+        mobile,
+        fullName: { equals: fullName, mode: "insensitive" },
+        isDeleted: false
+      }
+    });
+  }
+
+  if (member) {
+    const updateData = {};
+    if (!member.memberNo) updateData.memberNo = await nextMemberNo(tx);
+    if (!member.fatherName && fatherName) updateData.fatherName = fatherName;
+    if (!member.ghamName && ghamName) updateData.ghamName = ghamName;
+    if (!member.address && address) updateData.address = address;
+    if (!member.mobile && mobile) updateData.mobile = mobile;
+    if (!member.dob && dob) updateData.dob = dob;
+    if (!member.doi) updateData.doi = eventDateStr;
+    if (!member.slipNumber && slipNumber) updateData.slipNumber = slipNumber;
+    if (!member.cnic && normalizedCnic) {
+      const cnicOwner = await runWithDeleted(() => tx.member.findFirst({
+        where: { cnic: normalizedCnic },
+        select: { id: true }
+      }));
+      if (!cnicOwner) updateData.cnic = normalizedCnic;
+    }
+    if (Object.keys(updateData).length > 0) {
+      member = await tx.member.update({
+        where: { id: member.id },
+        data: updateData
+      });
+    }
+    return member;
+  }
+
+  let safeCnic = normalizedCnic;
+  if (safeCnic) {
+    const cnicOwner = await runWithDeleted(() => tx.member.findFirst({
+      where: { cnic: safeCnic },
+      select: { id: true }
+    }));
+    if (cnicOwner) safeCnic = null;
+  }
+
+  for (let attempt = 1; ; attempt++) {
+    const assignedNo = candidateMemberNo && attempt === 1 ? candidateMemberNo : await nextMemberNo(tx);
+    try {
+      return await tx.member.create({
+        data: {
+          memberNo: assignedNo,
+          fullName,
+          fatherName: fatherName || null,
+          cnic: safeCnic || null,
+          dob: dob || null,
+          address: address || null,
+          mobile: mobile || null,
+          ghamName: ghamName || null,
+          doi: eventDateStr,
+          startDate: eventDateStr,
+          expiryDate: expiryDateStr,
+          slipNumber: slipNumber || null,
+          membershipType: "Regular",
+          feeAmount: Number.isFinite(feeAmount) && feeAmount > 0 ? feeAmount : 300,
+          isActive: true,
+          isDeleted: false
+        }
+      });
+    } catch (err) {
+      if (err?.code === "P2002" && attempt < 5) continue;
+      throw err;
+    }
+  }
+}
 var revenue_collections_default = makeHandler(async (req, res) => {
   const authenticated = await verifyAuth(req, res);
   if (!authenticated || !req.user) return;
@@ -102,6 +241,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
               mobile: true,
               address: true,
               cnic: true,
+              dob: true,
               membershipType: true,
               feeAmount: true,
               startDate: true,
@@ -257,6 +397,25 @@ var revenue_collections_default = makeHandler(async (req, res) => {
       debitAccountId = bankAccountId;
     }
     const result = await prisma.$transaction(async (tx) => {
+      if (category === "Membership Fee") {
+        linkedMember = await syncMembershipFeeMember(tx, {
+          memberId: linkedMember?.id || memberId || null,
+          title: resolvedTitle,
+          subTitle: resolvedSubTitle,
+          mobile: resolvedMobile,
+          destination: resolvedDestination,
+          eventDate,
+          rate,
+          amount: parsedAmount,
+          remarks,
+          fatherName: req.body?.fatherName,
+          gham: req.body?.gham,
+          ghamName: req.body?.ghamName,
+          slipNo: req.body?.slipNo,
+          dob: req.body?.dob
+        });
+      }
+      const finalSubTitle = resolvedSubTitle || linkedMember?.memberNo || null;
       const incomeAccount = await getIncomeAccountForCategory(category, tx);
       if (!incomeAccount) {
         throw new Error(`No revenue account found in Chart of Accounts for ${category}`);
@@ -268,7 +427,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
         cashOrBankAccountId: debitAccountId,
         incomeAccountId: incomeAccount.id,
         reference: `${category.slice(0, 3).toUpperCase()}-${refNo}`,
-        description: `${category} Receipt from ${title} ${subTitle ? `(${subTitle})` : ""}`,
+        description: `${category} Receipt from ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ""}`,
         module: category,
         voucherType: "BR",
         postedBy: req.user.id,
@@ -291,7 +450,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
           receiptNo,
           memberId: linkedMember?.id || (memberId || null),
           title: resolvedTitle,
-          subTitle: resolvedSubTitle,
+          subTitle: finalSubTitle,
           mobile: resolvedMobile,
           eventDate: eventDate ? new Date(eventDate) : /* @__PURE__ */ new Date(),
           quantity: quantity ? parseInt(quantity, 10) : null,
@@ -420,6 +579,25 @@ var revenue_collections_default = makeHandler(async (req, res) => {
       return res.status(400).json({ error: { message: "Bank account is required for Bank/Cheque payment methods", status: 400 } });
     }
     const updatedItem = await prisma.$transaction(async (tx) => {
+      if (category === "Membership Fee") {
+        linkedMember = await syncMembershipFeeMember(tx, {
+          memberId: linkedMember?.id || memberId || existingItem.memberId || null,
+          title: resolvedTitle,
+          subTitle: resolvedSubTitle,
+          mobile: resolvedMobile,
+          destination: resolvedDestination,
+          eventDate,
+          rate,
+          amount: parsedAmount,
+          remarks,
+          fatherName: req.body?.fatherName,
+          gham: req.body?.gham,
+          ghamName: req.body?.ghamName,
+          slipNo: req.body?.slipNo,
+          dob: req.body?.dob
+        });
+      }
+      const finalSubTitle = resolvedSubTitle || linkedMember?.memberNo || null;
       const incomingSlipNo = extractSlipNo(remarks);
       if (incomingSlipNo) {
         const ownOldNorm = normalizeSlipNo(extractSlipNo(existingItem.remarks));
@@ -448,7 +626,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
         cashOrBankAccountId: debitAccountId,
         incomeAccountId: incomeAccount.id,
         reference: `${category.slice(0, 3).toUpperCase()}-${existingItem.receiptNo}`,
-        description: `${category} Receipt from ${title} ${subTitle ? `(${subTitle})` : ""}`,
+        description: `${category} Receipt from ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ""}`,
         module: category,
         voucherType: "BR",
         postedBy: req.user.id,
@@ -460,9 +638,9 @@ var revenue_collections_default = makeHandler(async (req, res) => {
         where: { id: id2 },
         data: {
           category,
-          memberId: memberId !== void 0 ? linkedMember?.id || memberId || null : void 0,
+          memberId: linkedMember?.id ?? (memberId !== void 0 ? memberId || null : void 0),
           title: resolvedTitle,
-          subTitle: resolvedSubTitle,
+          subTitle: finalSubTitle,
           mobile: resolvedMobile,
           eventDate: eventDate ? new Date(eventDate) : /* @__PURE__ */ new Date(),
           quantity: quantity ? parseInt(quantity, 10) : null,

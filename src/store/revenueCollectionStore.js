@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import api from '../services/api';
 import { useDashboardStore } from './dashboardStore';
+import { useMemberStore } from './memberStore';
 
 export const useRevenueCollectionStore = create((set, get) => ({
   collections: [],
@@ -28,6 +29,9 @@ export const useRevenueCollectionStore = create((set, get) => ({
     try {
       const response = await api.post('/api/v1/revenue-collections', data);
       await get().fetchCollections();
+      if (data?.category === 'Membership Fee' || get().currentCategory === 'Membership Fee') {
+        await useMemberStore.getState().fetchMembers();
+      }
       useDashboardStore.getState().invalidateAll();
       return response.data.data;
     } catch (error) {
@@ -39,6 +43,9 @@ export const useRevenueCollectionStore = create((set, get) => ({
     try {
       const response = await api.put(`/api/v1/revenue-collections?id=${id}`, data);
       await get().fetchCollections();
+      if (data?.category === 'Membership Fee' || get().currentCategory === 'Membership Fee') {
+        await useMemberStore.getState().fetchMembers();
+      }
       useDashboardStore.getState().invalidateAll();
       return response.data.data;
     } catch (error) {

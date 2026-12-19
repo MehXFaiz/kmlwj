@@ -74,6 +74,7 @@ export const SpecializedRevenueForm = ({
     mobile: '',
     gham: '',
     destination: '',
+    dob: '',
     eventDate: new Date().toISOString().split('T')[0],
     quantity: activeShowQty ? 1 : '',
     rate: activeShowRate ? (isMembershipFee ? 500 : 300) : '',
@@ -151,6 +152,7 @@ export const SpecializedRevenueForm = ({
           mobile: existing.mobile || '',
           gham: extGham,
           destination: existing.destination || '',
+          dob: existing.member?.dob || '',
           eventDate: existing.eventDate ? new Date(existing.eventDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
           quantity: existing.quantity || '',
           rate: existing.rate || '',
@@ -204,6 +206,7 @@ export const SpecializedRevenueForm = ({
       mobile: member.mobile || '',
       gham: member.ghamName || member.gham || member.fatherGham || '',
       destination: member.address || [member.area, member.city].filter(Boolean).join(', ') || '',
+      dob: member.dob || '',
       rate: prev.rate || member.feeAmount || 300,
       amount: prev.amount || (member.outstandingBalance > 0 ? member.outstandingBalance : (member.feeAmount || 300))
     }));
@@ -350,8 +353,14 @@ export const SpecializedRevenueForm = ({
                         required
                         value={memberSearch}
                         onChange={e => {
-                          setMemberSearch(e.target.value);
-                          setForm({ ...form, title: e.target.value });
+                          const val = e.target.value;
+                          setMemberSearch(val);
+                          if (selectedMember && val !== selectedMember.fullName) {
+                            setSelectedMember(null);
+                            setForm({ ...form, memberId: '', title: val });
+                          } else {
+                            setForm({ ...form, title: val });
+                          }
                           setMemberDropdownOpen(true);
                         }}
                         onFocus={() => setMemberDropdownOpen(true)}
@@ -546,6 +555,18 @@ export const SpecializedRevenueForm = ({
                   />
                 </div>
 
+                {isMembershipFee && (
+                  <div>
+                    <label className={labelClass}>Date of Birth (D.O.B)</label>
+                    <DateInput
+                      type="date"
+                      value={form.dob}
+                      onChange={e => setForm({ ...form, dob: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+                )}
+
               </div>
             </div>
 
@@ -684,7 +705,9 @@ export const SpecializedRevenueForm = ({
                 Posting Confirmation
               </h3>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Saving this entry will automatically record the fee against the member's account and post a receipt to the General Ledger.
+                {isMembershipFee
+                  ? 'Saving this entry will automatically record the fee, post a receipt to the General Ledger, and add/update the member in Membership Cards & Community Members.'
+                  : "Saving this entry will automatically record the fee against the member's account and post a receipt to the General Ledger."}
               </p>
 
               <div className="pt-2">
