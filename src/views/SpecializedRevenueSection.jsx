@@ -56,6 +56,7 @@ export const SpecializedRevenueSection = ({
 
   const getBasePath = () => {
     if (category === 'Bus Booking') return '/bus-bookings';
+    if (category === 'Haqqani Decoration') return '/haqqani-decoration';
     if (category === 'Zakat') return '/zakat';
     if (category === 'Fitra') return '/fitra';
     return '/membership-fees';

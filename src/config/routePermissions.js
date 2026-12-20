@@ -81,6 +81,10 @@ export const ROUTE_PERMISSIONS = {
   '/bus-bookings/new': { module: 'revenueCollections', action: 'create' },
   '/bus-bookings/edit/:id': { module: 'revenueCollections', action: 'update' },
 
+  '/haqqani-decoration': { module: 'revenueCollections', action: 'view' },
+  '/haqqani-decoration/new': { module: 'revenueCollections', action: 'create' },
+  '/haqqani-decoration/edit/:id': { module: 'revenueCollections', action: 'update' },
+
   '/fitra': { module: 'revenueCollections', action: 'view' },
   '/fitra/new': { module: 'revenueCollections', action: 'create' },
   '/fitra/edit/:id': { module: 'revenueCollections', action: 'update' },

@@ -582,6 +582,17 @@ class AccountingSyncHub {
             children: { none: {} }
           }
         });
+      } else if (catUpper.includes('HAQQANI') || catUpper.includes('DECORATION')) {
+        creditAcc = await db.account.findFirst({
+          where: {
+            OR: [
+              { glCode: '3020502' },
+              { accountName: { contains: 'Haqqani', mode: 'insensitive' } }
+            ],
+            isDeleted: false,
+            children: { none: {} }
+          }
+        });
       } else if (catUpper.includes('ZAKAT')) {
         creditAcc = await db.account.findFirst({
           where: {

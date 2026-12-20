@@ -52,3 +52,14 @@ export const BusBookingSection = () => (
     destLabel="Trip Destination"
   />
 );
+
+export const HaqqaniDecorationSection = () => (
+  <SpecializedRevenueSection
+    category="Haqqani Decoration"
+    title="Haqqani Decoration"
+    desc="Manage Haqqani decoration income, event bookings, and general ledger receipts"
+    titleLabel="Customer / Booker Name"
+    subTitleLabel="Decoration / Event Details"
+    dateLabel="Event Date"
+  />
+);

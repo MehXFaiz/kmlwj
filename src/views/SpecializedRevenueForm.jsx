@@ -35,19 +35,48 @@ export const SpecializedRevenueForm = ({
 
   // Determine category config based on pathname if not explicitly passed
   const isBusBooking = location.pathname.includes('bus-booking');
-  const activeCategory = isBusBooking ? 'Bus Booking' : category;
-  const activeTitle = isBusBooking ? 'Bus Booking Receipt' : title;
-  const activeDesc = isBusBooking ? 'Manage Jamia bus reservations, trip schedules, and ledger receipts' : desc;
-  const activeTitleLabel = isBusBooking ? 'Booker Name' : titleLabel;
-  const activeSubTitleLabel = isBusBooking ? 'Bus / Vehicle Number' : subTitleLabel;
-  const activeDateLabel = isBusBooking ? 'Trip Date' : dateLabel;
-  const activeShowDest = isBusBooking ? true : showDest;
+  const isHaqqaniDecoration = location.pathname.includes('haqqani-decoration');
+  const activeCategory = isBusBooking
+    ? 'Bus Booking'
+    : isHaqqaniDecoration
+      ? 'Haqqani Decoration'
+      : category;
+  const activeTitle = isBusBooking
+    ? 'Bus Booking Receipt'
+    : isHaqqaniDecoration
+      ? 'Haqqani Decoration Receipt'
+      : title;
+  const activeDesc = isBusBooking
+    ? 'Manage Jamia bus reservations, trip schedules, and ledger receipts'
+    : isHaqqaniDecoration
+      ? 'Manage Haqqani decoration income, event bookings, and ledger receipts'
+      : desc;
+  const activeTitleLabel = isBusBooking
+    ? 'Booker Name'
+    : isHaqqaniDecoration
+      ? 'Customer / Booker Name'
+      : titleLabel;
+  const activeSubTitleLabel = isBusBooking
+    ? 'Bus / Vehicle Number'
+    : isHaqqaniDecoration
+      ? 'Decoration / Event Details'
+      : subTitleLabel;
+  const activeDateLabel = isBusBooking
+    ? 'Trip Date'
+    : isHaqqaniDecoration
+      ? 'Event Date'
+      : dateLabel;
+  const activeShowDest = isBusBooking ? true : isHaqqaniDecoration ? false : showDest;
   const activeDestLabel = isBusBooking ? 'Trip Destination' : destLabel;
-  const activeShowQty = isBusBooking ? false : showQty;
-  const activeQtyLabel = isBusBooking ? '' : qtyLabel;
-  const activeShowRate = isBusBooking ? false : showRate;
-  const activeRateLabel = isBusBooking ? '' : rateLabel;
-  const activeBackPath = isBusBooking ? '/bus-bookings' : backPath;
+  const activeShowQty = (isBusBooking || isHaqqaniDecoration) ? false : showQty;
+  const activeQtyLabel = (isBusBooking || isHaqqaniDecoration) ? '' : qtyLabel;
+  const activeShowRate = (isBusBooking || isHaqqaniDecoration) ? false : showRate;
+  const activeRateLabel = (isBusBooking || isHaqqaniDecoration) ? '' : rateLabel;
+  const activeBackPath = isBusBooking
+    ? '/bus-bookings'
+    : isHaqqaniDecoration
+      ? '/haqqani-decoration'
+      : backPath;
 
   const { collections, fetchCollections, addCollection, updateCollection, postCollection } = useRevenueCollectionStore();
   const { flatAccounts, fetchAccountsList } = useCoaStore();
@@ -516,7 +545,13 @@ export const SpecializedRevenueForm = ({
                       type="text"
                       value={form.subTitle}
                       onChange={e => setForm({ ...form, subTitle: e.target.value })}
-                      placeholder={isBusBooking ? 'e.g. Bus # 5 / Toyota Coaster' : 'e.g. KML-0004 or 42101-1234567-1'}
+                      placeholder={
+                        isBusBooking
+                          ? 'e.g. Bus # 5 / Toyota Coaster'
+                          : isHaqqaniDecoration
+                            ? 'e.g. Stage / Lighting / Hall Decoration'
+                            : 'e.g. KML-0004 or 42101-1234567-1'
+                      }
                       className={inputClass}
                     />
                   </div>

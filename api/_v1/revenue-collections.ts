@@ -16,14 +16,31 @@ const accountingTxOptions = { maxWait: 10000, timeout: 30000 };
 // non-empty check — a caller bypassing the UI dropdown (e.g. direct API call)
 // could create records under fabricated categories that break category-based
 // reporting (CategorizedRevenues.jsx groups by exactly this fixed set).
-const ALLOWED_CATEGORIES = ['Zakat', 'Fitra', 'Membership Fee', 'Bus Booking'];
+const ALLOWED_CATEGORIES = ['Zakat', 'Fitra', 'Membership Fee', 'Bus Booking', 'Haqqani Decoration'];
 
 async function getIncomeAccountForCategory(category: string, tx: any) {
+  if (/haqqani|decoration/i.test(category)) {
+    const haqqaniAcc = await tx.account.findFirst({
+      where: {
+        OR: [
+          { glCode: '3020502' },
+          { accountName: { contains: 'Haqqani', mode: 'insensitive' } },
+        ],
+        accountType: { name: { in: ['Revenue', 'Income'], mode: 'insensitive' } },
+        isLocked: false,
+        children: { none: {} }
+      },
+      orderBy: { glCode: 'asc' }
+    });
+    if (haqqaniAcc) return haqqaniAcc;
+  }
+
   let searchKeyword = category;
   if (/membership/i.test(category)) searchKeyword = 'Membership';
   else if (/bus/i.test(category)) searchKeyword = 'Bus';
   else if (/hall/i.test(category)) searchKeyword = 'Hall';
   else if (/zakat/i.test(category)) searchKeyword = 'Zakat';
+  else if (/haqqani|decoration/i.test(category)) searchKeyword = 'Haqqani';
 
   // First try: find a revenue account matching searchKeyword (unlocked, no child accounts)
   let acc = await tx.account.findFirst({

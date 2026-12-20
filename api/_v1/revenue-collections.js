@@ -9,13 +9,29 @@ import { isValidTransactionDate } from "../_utils/date-range.js";
 import { PERMS } from "../_constants/permissions.js";
 import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from "../_utils/slip-number.js";
 const accountingTxOptions = { maxWait: 1e4, timeout: 3e4 };
-const ALLOWED_CATEGORIES = ["Zakat", "Fitra", "Membership Fee", "Bus Booking"];
+const ALLOWED_CATEGORIES = ["Zakat", "Fitra", "Membership Fee", "Bus Booking", "Haqqani Decoration"];
 async function getIncomeAccountForCategory(category, tx) {
+  if (/haqqani|decoration/i.test(category)) {
+    const haqqaniAcc = await tx.account.findFirst({
+      where: {
+        OR: [
+          { glCode: "3020502" },
+          { accountName: { contains: "Haqqani", mode: "insensitive" } }
+        ],
+        accountType: { name: { in: ["Revenue", "Income"], mode: "insensitive" } },
+        isLocked: false,
+        children: { none: {} }
+      },
+      orderBy: { glCode: "asc" }
+    });
+    if (haqqaniAcc) return haqqaniAcc;
+  }
   let searchKeyword = category;
   if (/membership/i.test(category)) searchKeyword = "Membership";
   else if (/bus/i.test(category)) searchKeyword = "Bus";
   else if (/hall/i.test(category)) searchKeyword = "Hall";
   else if (/zakat/i.test(category)) searchKeyword = "Zakat";
+  else if (/haqqani|decoration/i.test(category)) searchKeyword = "Haqqani";
   let acc = await tx.account.findFirst({
     where: {
       accountType: { name: { in: ["Revenue", "Income"], mode: "insensitive" } },
