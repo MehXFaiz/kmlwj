@@ -362,7 +362,8 @@ export const SpecializedRevenueForm = ({
       }
 
       const savedId = id || (res?.data?.id || res?.id);
-      if (savedId && form.postImmediately && (!id || form.postImmediately)) {
+      const savedStatus = res?.data?.status || res?.status;
+      if (savedId && form.postImmediately && savedStatus !== 'POSTED') {
         try {
           await postCollection(savedId);
         } catch (postErr) {
@@ -372,7 +373,12 @@ export const SpecializedRevenueForm = ({
 
       setTimeout(() => navigate(activeBackPath), 1500);
     } catch (err) {
-      setToast({ type: 'error', message: err.message || `Failed to save ${activeCategory} record` });
+      const errMessage =
+        err?.response?.data?.error?.message ||
+        err?.response?.data?.message ||
+        err?.message ||
+        `Failed to save ${activeCategory} record`;
+      setToast({ type: 'error', message: errMessage });
       setLoading(false);
     }
   };
