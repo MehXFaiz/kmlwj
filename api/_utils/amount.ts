@@ -14,14 +14,17 @@ export type AmountValidationResult =
   | { valid: true; amount: number }
   | { valid: false; message: string };
 
-export function validateAmount(raw: unknown): AmountValidationResult {
+export function validateAmount(raw: unknown, options: { allowZero?: boolean } = {}): AmountValidationResult {
   const amount = typeof raw === 'number' ? raw : parseFloat(String(raw));
 
   if (raw === undefined || raw === null || raw === '' || isNaN(amount)) {
     return { valid: false, message: 'Amount must be a valid number' };
   }
-  if (amount <= 0) {
-    return { valid: false, message: 'Amount must be greater than 0' };
+  if (options.allowZero ? amount < 0 : amount <= 0) {
+    return {
+      valid: false,
+      message: options.allowZero ? 'Amount cannot be negative' : 'Amount must be greater than 0'
+    };
   }
   if (amount > MAX_TRANSACTION_AMOUNT) {
     return { valid: false, message: `Amount cannot exceed ${MAX_TRANSACTION_AMOUNT.toLocaleString('en-US')}` };

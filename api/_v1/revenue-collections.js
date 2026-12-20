@@ -335,6 +335,13 @@ var revenue_collections_default = makeHandler(async (req, res) => {
         debitAccountId2 = item.bankAccountId;
       }
       const result2 = await prisma.$transaction(async (tx) => {
+        if (Number(item.amount) <= 0) {
+          const approvedItem = await tx.revenueCollection.update({
+            where: { id: id2 },
+            data: { status: "POSTED", journalEntryId: null }
+          });
+          return { approvedItem, journalEntry: null };
+        }
         const incomeAccount = await getIncomeAccountForCategory(item.category, tx);
         if (!incomeAccount) {
           throw new Error(`No revenue account found in Chart of Accounts for ${item.category}`);
@@ -399,13 +406,14 @@ var revenue_collections_default = makeHandler(async (req, res) => {
     const resolvedSubTitle = subTitle && String(subTitle).trim() || linkedMember?.memberNo || null;
     const resolvedMobile = mobile && String(mobile).trim() || linkedMember?.mobile || null;
     const resolvedDestination = destination && String(destination).trim() || linkedMember?.address || null;
-    if (!category || !resolvedTitle || !amount || !paymentMethod) {
+    const isAmountMissing = amount === void 0 || amount === null || amount === "";
+    if (!category || !resolvedTitle || isAmountMissing || !paymentMethod) {
       return res.status(400).json({ error: { message: "Missing required fields (category, title, amount, paymentMethod)", status: 400 } });
     }
     if (!ALLOWED_CATEGORIES.includes(category)) {
       return res.status(400).json({ error: { message: `Category must be one of: ${ALLOWED_CATEGORIES.join(", ")}`, status: 400 } });
     }
-    const amountCheck = validateAmount(amount);
+    const amountCheck = validateAmount(amount, { allowZero: category === "Bus Booking" });
     if (!amountCheck.valid) {
       return res.status(400).json({ error: { message: amountCheck.message, status: 400 } });
     }
@@ -449,7 +457,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
       }
       const count = await tx.revenueCollection.count({ where: { category } });
       const refNo = count + 1;
-      const postingResult = await AccountingService.postReceipt(tx, {
+      const postingResult = parsedAmount > 0 ? await AccountingService.postReceipt(tx, {
         amount: parsedAmount,
         cashOrBankAccountId: debitAccountId,
         incomeAccountId: incomeAccount.id,
@@ -461,7 +469,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
         postingDate: eventDate ? new Date(eventDate) : /* @__PURE__ */ new Date(),
         ipAddress: req.headers["x-forwarded-for"],
         userAgent: req.headers["user-agent"]
-      });
+      }) : null;
       const lastCollection = await tx.revenueCollection.findFirst({
         orderBy: { receiptNo: "desc" },
         select: { receiptNo: true }
@@ -489,7 +497,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
           chequeNumber: chequeNumber || null,
           status: "POSTED",
           remarks: remarks || null,
-          journalEntryId: postingResult.journalEntry.id,
+          journalEntryId: postingResult ? postingResult.journalEntry.id : null,
           createdById: req.user.id
         },
         include: {
@@ -588,13 +596,14 @@ var revenue_collections_default = makeHandler(async (req, res) => {
     const resolvedSubTitle = subTitle !== void 0 ? String(subTitle).trim() || null : linkedMember?.memberNo || existingItem.subTitle;
     const resolvedMobile = mobile !== void 0 ? String(mobile).trim() || null : linkedMember?.mobile || existingItem.mobile;
     const resolvedDestination = destination !== void 0 ? String(destination).trim() || null : linkedMember?.address || existingItem.destination;
-    if (!category || !resolvedTitle || !amount || !paymentMethod) {
+    const isAmountMissing = amount === void 0 || amount === null || amount === "";
+    if (!category || !resolvedTitle || isAmountMissing || !paymentMethod) {
       return res.status(400).json({ error: { message: "Missing required fields (category, title, amount, paymentMethod)", status: 400 } });
     }
     if (!ALLOWED_CATEGORIES.includes(category)) {
       return res.status(400).json({ error: { message: `Category must be one of: ${ALLOWED_CATEGORIES.join(", ")}`, status: 400 } });
     }
-    const amountCheck = validateAmount(amount);
+    const amountCheck = validateAmount(amount, { allowZero: category === "Bus Booking" });
     if (!amountCheck.valid) {
       return res.status(400).json({ error: { message: amountCheck.message, status: 400 } });
     }
@@ -648,7 +657,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
       if (!incomeAccount) {
         throw new Error(`No revenue account found in Chart of Accounts for ${category}`);
       }
-      const postingResult = await AccountingService.postReceipt(tx, {
+      const postingResult = parsedAmount > 0 ? await AccountingService.postReceipt(tx, {
         amount: parsedAmount,
         cashOrBankAccountId: debitAccountId,
         incomeAccountId: incomeAccount.id,
@@ -660,7 +669,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
         postingDate: eventDate ? new Date(eventDate) : /* @__PURE__ */ new Date(),
         ipAddress: req.headers["x-forwarded-for"],
         userAgent: req.headers["user-agent"]
-      });
+      }) : null;
       return await tx.revenueCollection.update({
         where: { id: id2 },
         data: {
@@ -679,7 +688,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
           chequeNumber: chequeNumber || null,
           status: "POSTED",
           remarks: remarks || null,
-          journalEntryId: postingResult.journalEntry.id
+          journalEntryId: postingResult ? postingResult.journalEntry.id : null
         },
         include: {
           bankAccount: true,

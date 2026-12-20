@@ -310,7 +310,12 @@ export const SpecializedRevenueForm = ({
       setToast({ type: 'error', message: `${activeTitleLabel} is required` });
       return;
     }
-    if (!form.amount || isNaN(form.amount) || Number(form.amount) <= 0) {
+    if (isBusBooking) {
+      if (form.amount === '' || form.amount === null || form.amount === undefined || isNaN(form.amount) || Number(form.amount) < 0) {
+        setToast({ type: 'error', message: 'Please enter 0 (for free) or a valid positive amount' });
+        return;
+      }
+    } else if (!form.amount || isNaN(form.amount) || Number(form.amount) <= 0) {
       setToast({ type: 'error', message: 'Please enter a valid positive amount' });
       return;
     }
@@ -537,7 +542,7 @@ export const SpecializedRevenueForm = ({
                     <input
                       type="number"
                       step="1"
-                      min="1"
+                      min="0"
                       required
                       value={form.amount}
                       onChange={e => setForm({ ...form, amount: e.target.value })}

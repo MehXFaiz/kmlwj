@@ -397,6 +397,14 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       }
 
       const result = await prisma.$transaction(async (tx) => {
+        if (Number(item.amount) <= 0) {
+          const approvedItem = await tx.revenueCollection.update({
+            where: { id },
+            data: { status: 'POSTED', journalEntryId: null }
+          });
+          return { approvedItem, journalEntry: null };
+        }
+
         const incomeAccount = await getIncomeAccountForCategory(item.category, tx);
         if (!incomeAccount) {
           throw new Error(`No revenue account found in Chart of Accounts for ${item.category}`);
@@ -479,13 +487,14 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     const resolvedMobile = (mobile && String(mobile).trim()) || linkedMember?.mobile || null;
     const resolvedDestination = (destination && String(destination).trim()) || linkedMember?.address || null;
 
-    if (!category || !resolvedTitle || !amount || !paymentMethod) {
+    const isAmountMissing = amount === undefined || amount === null || amount === '';
+    if (!category || !resolvedTitle || isAmountMissing || !paymentMethod) {
       return res.status(400).json({ error: { message: 'Missing required fields (category, title, amount, paymentMethod)', status: 400 } });
     }
     if (!ALLOWED_CATEGORIES.includes(category)) {
       return res.status(400).json({ error: { message: `Category must be one of: ${ALLOWED_CATEGORIES.join(', ')}`, status: 400 } });
     }
-    const amountCheck = validateAmount(amount);
+    const amountCheck = validateAmount(amount, { allowZero: category === 'Bus Booking' });
     if (!amountCheck.valid) {
       return res.status(400).json({ error: { message: amountCheck.message, status: 400 } });
     }
@@ -536,19 +545,21 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       const count = await tx.revenueCollection.count({ where: { category } });
       const refNo = count + 1;
 
-      const postingResult = await AccountingService.postReceipt(tx, {
-        amount: parsedAmount,
-        cashOrBankAccountId: debitAccountId!,
-        incomeAccountId: incomeAccount.id,
-        reference: `${category.slice(0, 3).toUpperCase()}-${refNo}`,
-        description: `${category} Receipt from ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ''}`,
-        module: category,
-        voucherType: 'BR',
-        postedBy: req.user!.id,
-        postingDate: eventDate ? new Date(eventDate) : new Date(),
-        ipAddress: req.headers['x-forwarded-for'] as string,
-        userAgent: req.headers['user-agent']
-      });
+      const postingResult = parsedAmount > 0
+        ? await AccountingService.postReceipt(tx, {
+            amount: parsedAmount,
+            cashOrBankAccountId: debitAccountId!,
+            incomeAccountId: incomeAccount.id,
+            reference: `${category.slice(0, 3).toUpperCase()}-${refNo}`,
+            description: `${category} Receipt from ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ''}`,
+            module: category,
+            voucherType: 'BR',
+            postedBy: req.user!.id,
+            postingDate: eventDate ? new Date(eventDate) : new Date(),
+            ipAddress: req.headers['x-forwarded-for'] as string,
+            userAgent: req.headers['user-agent']
+          })
+        : null;
 
       const lastCollection = await tx.revenueCollection.findFirst({
         orderBy: { receiptNo: 'desc' },
@@ -579,7 +590,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           chequeNumber: chequeNumber || null,
           status: 'POSTED',
           remarks: remarks || null,
-          journalEntryId: postingResult.journalEntry.id,
+          journalEntryId: postingResult ? postingResult.journalEntry.id : null,
           createdById: req.user!.id
         },
         include: {
@@ -711,13 +722,14 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     const resolvedMobile = (mobile !== undefined ? (String(mobile).trim() || null) : (linkedMember?.mobile || existingItem.mobile));
     const resolvedDestination = (destination !== undefined ? (String(destination).trim() || null) : (linkedMember?.address || existingItem.destination));
 
-    if (!category || !resolvedTitle || !amount || !paymentMethod) {
+    const isAmountMissing = amount === undefined || amount === null || amount === '';
+    if (!category || !resolvedTitle || isAmountMissing || !paymentMethod) {
       return res.status(400).json({ error: { message: 'Missing required fields (category, title, amount, paymentMethod)', status: 400 } });
     }
     if (!ALLOWED_CATEGORIES.includes(category)) {
       return res.status(400).json({ error: { message: `Category must be one of: ${ALLOWED_CATEGORIES.join(', ')}`, status: 400 } });
     }
-    const amountCheck = validateAmount(amount);
+    const amountCheck = validateAmount(amount, { allowZero: category === 'Bus Booking' });
     if (!amountCheck.valid) {
       return res.status(400).json({ error: { message: amountCheck.message, status: 400 } });
     }
@@ -777,19 +789,21 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         throw new Error(`No revenue account found in Chart of Accounts for ${category}`);
       }
 
-      const postingResult = await AccountingService.postReceipt(tx, {
-        amount: parsedAmount,
-        cashOrBankAccountId: debitAccountId!,
-        incomeAccountId: incomeAccount.id,
-        reference: `${category.slice(0, 3).toUpperCase()}-${existingItem.receiptNo}`,
-        description: `${category} Receipt from ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ''}`,
-        module: category,
-        voucherType: 'BR',
-        postedBy: req.user!.id,
-        postingDate: eventDate ? new Date(eventDate) : new Date(),
-        ipAddress: req.headers['x-forwarded-for'] as string,
-        userAgent: req.headers['user-agent']
-      });
+      const postingResult = parsedAmount > 0
+        ? await AccountingService.postReceipt(tx, {
+            amount: parsedAmount,
+            cashOrBankAccountId: debitAccountId!,
+            incomeAccountId: incomeAccount.id,
+            reference: `${category.slice(0, 3).toUpperCase()}-${existingItem.receiptNo}`,
+            description: `${category} Receipt from ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ''}`,
+            module: category,
+            voucherType: 'BR',
+            postedBy: req.user!.id,
+            postingDate: eventDate ? new Date(eventDate) : new Date(),
+            ipAddress: req.headers['x-forwarded-for'] as string,
+            userAgent: req.headers['user-agent']
+          })
+        : null;
 
       return await tx.revenueCollection.update({
         where: { id },
@@ -809,7 +823,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           chequeNumber: chequeNumber || null,
           status: 'POSTED',
           remarks: remarks || null,
-          journalEntryId: postingResult.journalEntry.id
+          journalEntryId: postingResult ? postingResult.journalEntry.id : null
         },
         include: {
           bankAccount: true,
