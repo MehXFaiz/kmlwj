@@ -141,7 +141,8 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     try {
       const result = await prisma.$transaction(async (tx) => {
         const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
-        if (incomingSlipNo) {
+        const isBusBookingSlipRef = /bus\s*booking/i.test(String(reference || '')) || /bus\s*booking/i.test(String(description || ''));
+        if (incomingSlipNo && !isBusBookingSlipRef) {
           assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
         }
 
@@ -286,7 +287,8 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         // entry's own previous slip so re-saving it unchanged never clashes
         // with itself while still blocking a slip another record already owns.
         const incomingSlipNo = extractSlipNo(newRef) || extractSlipNo(newDesc);
-        if (incomingSlipNo) {
+        const isBusBookingSlipRef = /bus\s*booking/i.test(String(newRef || '')) || /bus\s*booking/i.test(String(newDesc || ''));
+        if (incomingSlipNo && !isBusBookingSlipRef) {
           const ownOldSlip = normalizeSlipNo(extractSlipNo(je.reference) || extractSlipNo(je.description));
           const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldSlip);
           assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');

@@ -73,7 +73,7 @@ export async function collectUsedSlipNos(client: any): Promise<string[]> {
       select: { referenceNumber: true, remarks: true },
     }),
     client.revenueCollection.findMany({
-      where: { isDeleted: false, remarks: containsSlip },
+      where: { isDeleted: false, category: { not: 'Bus Booking' }, remarks: containsSlip },
       select: { remarks: true },
     }),
     client.pettyCashTransaction.findMany({

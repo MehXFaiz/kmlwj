@@ -109,7 +109,8 @@ var journal_entries_default = makeHandler(async (req, res) => {
     try {
       const result = await prisma.$transaction(async (tx) => {
         const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
-        if (incomingSlipNo) {
+        const isBusBookingSlipRef = /bus\s*booking/i.test(String(reference || "")) || /bus\s*booking/i.test(String(description || ""));
+        if (incomingSlipNo && !isBusBookingSlipRef) {
           assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
         }
         const payloadLines = lines.map((l) => ({
@@ -219,7 +220,8 @@ var journal_entries_default = makeHandler(async (req, res) => {
         const newDesc = description !== void 0 ? description : je.description;
         const newStatus = status || je.status;
         const incomingSlipNo = extractSlipNo(newRef) || extractSlipNo(newDesc);
-        if (incomingSlipNo) {
+        const isBusBookingSlipRef = /bus\s*booking/i.test(String(newRef || "")) || /bus\s*booking/i.test(String(newDesc || ""));
+        if (incomingSlipNo && !isBusBookingSlipRef) {
           const ownOldSlip = normalizeSlipNo(extractSlipNo(je.reference) || extractSlipNo(je.description));
           const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldSlip);
           assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
