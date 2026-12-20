@@ -538,12 +538,12 @@ function App() {
             } />
             <Route path="/bus-bookings/new" element={
               <RouteGuard module="revenueCollections" action="create">
-                <SpecializedRevenueForm category="Bus Booking" title="Bus Booking Receipt" desc="Manage Jamia bus reservations, trip schedules, and ledger receipts" titleLabel="Booker Name" subTitleLabel="Bus / Vehicle Number" dateLabel="Trip Date" showDest={true} destLabel="Trip Destination" backPath="/bus-bookings" />
+                <SpecializedRevenueForm category="Bus Booking" title="Bus Booking Receipt" desc="Manage Jamia bus bookings, community trips, and ledger receipts" titleLabel="Community" subTitleLabel="Purpose" dateLabel="Booking Date" showDest={false} backPath="/bus-bookings" />
               </RouteGuard>
             } />
             <Route path="/bus-bookings/edit/:id" element={
               <RouteGuard module="revenueCollections" action="update">
-                <SpecializedRevenueForm category="Bus Booking" title="Bus Booking Receipt" desc="Manage Jamia bus reservations, trip schedules, and ledger receipts" titleLabel="Booker Name" subTitleLabel="Bus / Vehicle Number" dateLabel="Trip Date" showDest={true} destLabel="Trip Destination" backPath="/bus-bookings" />
+                <SpecializedRevenueForm category="Bus Booking" title="Bus Booking Receipt" desc="Manage Jamia bus bookings, community trips, and ledger receipts" titleLabel="Community" subTitleLabel="Purpose" dateLabel="Booking Date" showDest={false} backPath="/bus-bookings" />
               </RouteGuard>
             } />
             <Route path="/haqqani-decoration" element={

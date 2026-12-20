@@ -44,12 +44,11 @@ export const BusBookingSection = () => (
   <SpecializedRevenueSection
     category="Bus Booking"
     title="Bus Bookings"
-    desc="Manage Jamia bus reservations, trip schedules, and general ledger receipts"
-    titleLabel="Booker Name"
-    subTitleLabel="Bus / Vehicle Number"
-    dateLabel="Trip Date"
-    showDest={true}
-    destLabel="Trip Destination"
+    desc="Manage Jamia bus bookings, community trips, and general ledger receipts"
+    titleLabel="Community"
+    subTitleLabel="Purpose"
+    dateLabel="Booking Date"
+    showDest={false}
   />
 );
 

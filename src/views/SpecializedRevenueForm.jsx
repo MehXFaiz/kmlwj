@@ -14,6 +14,15 @@ import { showToast } from '../components/ui/Toast';
 import { isGenuineBankAccount } from '../utils/accountFilters';
 import { formatDateDDMMYYYY } from '../utils/dateUtils';
 
+const BUS_PURPOSE_OPTIONS = [
+  'Out of City',
+  'Mayyat',
+  'Wedding / Barat',
+  'Picnic / Excursion',
+  'Religious / Jamat Event',
+  'Other'
+];
+
 export const SpecializedRevenueForm = ({
   category = 'Membership Fee',
   title = 'Membership Fee Collection',
@@ -97,6 +106,9 @@ export const SpecializedRevenueForm = ({
     memberId: '',
     slipNo: '',
     title: '',
+    communityType: 'Loharwada Community',
+    otherCommunityName: '',
+    purpose: 'Out of City',
     fatherName: '',
     husbandName: '',
     subTitle: '',
@@ -153,10 +165,28 @@ export const SpecializedRevenueForm = ({
         let extHusband = existing.husbandName || '';
         let extGham = existing.gham || '';
         let extSlip = existing.slipNo || '';
+        let extCommunityType = 'Loharwada Community';
+        let extOtherCommunity = '';
+        let extPurpose = existing.subTitle || 'Out of City';
         let extRemarks = existing.remarks || '';
         if (existing.remarks) {
           const sMatch = existing.remarks.match(/(?:SLIP\s*#\s*:?|Slip\s*No\s*:?)\s*([^|]+)/i);
           if (sMatch) extSlip = sMatch[1].trim();
+          const cMatch = existing.remarks.match(/Community:\s*([^|]+)/i);
+          if (cMatch) {
+            const cVal = cMatch[1].trim();
+            if (/^Loharwada Community$/i.test(cVal)) {
+              extCommunityType = 'Loharwada Community';
+            } else {
+              extCommunityType = 'Other Community';
+              extOtherCommunity = cVal;
+            }
+          } else if (existing.title && !/^Loharwada Community$/i.test(existing.title)) {
+            extCommunityType = 'Other Community';
+            extOtherCommunity = existing.title;
+          }
+          const pMatch = existing.remarks.match(/Purpose:\s*([^|]+)/i);
+          if (pMatch) extPurpose = pMatch[1].trim();
           const fMatch = existing.remarks.match(/Father:\s*([^|]+)/i);
           if (fMatch) extFather = fMatch[1].trim();
           const hMatch = existing.remarks.match(/Husband:\s*([^|]+)/i);
@@ -165,6 +195,8 @@ export const SpecializedRevenueForm = ({
           if (gMatch) extGham = gMatch[1].trim();
           extRemarks = existing.remarks
             .replace(/(?:SLIP\s*#\s*:?|Slip\s*No\s*:?)\s*[^|]+\s*\|?/gi, '')
+            .replace(/Community:\s*[^|]+\s*\|?/gi, '')
+            .replace(/Purpose:\s*[^|]+\s*\|?/gi, '')
             .replace(/Father:\s*[^|]+\s*\|?/gi, '')
             .replace(/Husband:\s*[^|]+\s*\|?/gi, '')
             .replace(/Gham:\s*[^|]+\s*\|?/gi, '')
@@ -175,6 +207,9 @@ export const SpecializedRevenueForm = ({
           memberId: existing.memberId || '',
           slipNo: extSlip,
           title: existing.title || '',
+          communityType: extCommunityType,
+          otherCommunityName: extOtherCommunity,
+          purpose: extPurpose,
           fatherName: extFather,
           husbandName: extHusband,
           subTitle: existing.subTitle || '',
@@ -258,7 +293,20 @@ export const SpecializedRevenueForm = ({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.title.trim()) {
+    if (isBusBooking) {
+      if (!form.eventDate) {
+        setToast({ type: 'error', message: 'Booking Date is required' });
+        return;
+      }
+      if (form.communityType === 'Other Community' && !form.otherCommunityName.trim()) {
+        setToast({ type: 'error', message: 'Please specify which Other Community' });
+        return;
+      }
+      if (!form.purpose) {
+        setToast({ type: 'error', message: 'Purpose is required' });
+        return;
+      }
+    } else if (!form.title.trim()) {
       setToast({ type: 'error', message: `${activeTitleLabel} is required` });
       return;
     }
@@ -273,16 +321,29 @@ export const SpecializedRevenueForm = ({
 
     setLoading(true);
     try {
-      const metaParts = [
-        (form.slipNo || '').trim() && `SLIP #: ${(form.slipNo || '').trim()}`,
-        form.fatherName && `Father: ${form.fatherName}`,
-        form.husbandName && `Husband: ${form.husbandName}`,
-        form.gham && `Gham: ${form.gham}`,
-        form.remarks
-      ].filter(Boolean);
+      const resolvedCommunity = isBusBooking
+        ? (form.communityType === 'Other Community' ? form.otherCommunityName.trim() : 'Loharwada Community')
+        : '';
+
+      const metaParts = isBusBooking
+        ? [
+            (form.slipNo || '').trim() && `SLIP #: ${(form.slipNo || '').trim()}`,
+            `Community: ${resolvedCommunity}`,
+            `Purpose: ${form.purpose}`,
+            (form.remarks || '').trim()
+          ].filter(Boolean)
+        : [
+            (form.slipNo || '').trim() && `SLIP #: ${(form.slipNo || '').trim()}`,
+            form.fatherName && `Father: ${form.fatherName}`,
+            form.husbandName && `Husband: ${form.husbandName}`,
+            form.gham && `Gham: ${form.gham}`,
+            form.remarks
+          ].filter(Boolean);
 
       const payload = {
         ...form,
+        title: isBusBooking ? resolvedCommunity : form.title,
+        subTitle: isBusBooking ? form.purpose : form.subTitle,
         category: activeCategory,
         memberId: form.memberId || undefined,
         amount: Number(form.amount),
@@ -357,6 +418,172 @@ export const SpecializedRevenueForm = ({
 
           {/* LEFT: Core Details */}
           <div className="lg:col-span-8 space-y-5">
+            {isBusBooking ? (
+              <div className="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-slate-800 flex items-center gap-3 bg-slate-800/40">
+                  <span className="w-6 h-6 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold text-xs flex items-center justify-center shrink-0">01</span>
+                  <h3 className="text-sm font-semibold text-slate-200">Bus Booking Details</h3>
+                </div>
+
+                <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* 1. Booking Date */}
+                  <div>
+                    <label className={labelClass}>Booking Date *</label>
+                    <DateInput
+                      type="date"
+                      required
+                      value={form.eventDate}
+                      onChange={e => setForm({ ...form, eventDate: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {/* 2. Slip # */}
+                  <div>
+                    <label className={labelClass}>Slip #</label>
+                    <input
+                      type="text"
+                      value={form.slipNo}
+                      onChange={e => setForm({ ...form, slipNo: e.target.value })}
+                      placeholder="Enter Slip # (e.g. SLIP-001)"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {/* 3. Community (Loharwada Community / Other Community) */}
+                  <div className={form.communityType === 'Other Community' ? '' : 'sm:col-span-2'}>
+                    <label className={labelClass}>Community *</label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {['Loharwada Community', 'Other Community'].map((opt) => {
+                        const active = form.communityType === opt;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setForm({
+                              ...form,
+                              communityType: opt,
+                              otherCommunityName: opt === 'Loharwada Community' ? '' : form.otherCommunityName
+                            })}
+                            className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer text-center ${
+                              active
+                                ? 'bg-amber-500/15 border-amber-500/60 text-amber-300 shadow-sm'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Conditional Other Community Name */}
+                  {form.communityType === 'Other Community' && (
+                    <div>
+                      <label className={labelClass}>Which Community? *</label>
+                      <input
+                        type="text"
+                        required
+                        value={form.otherCommunityName}
+                        onChange={e => setForm({ ...form, otherCommunityName: e.target.value })}
+                        placeholder="Enter community name..."
+                        className={inputClass}
+                      />
+                    </div>
+                  )}
+
+                  {/* 4. Purpose */}
+                  <div className="sm:col-span-2">
+                    <label className={labelClass}>Purpose *</label>
+                    <select
+                      required
+                      value={form.purpose}
+                      onChange={e => setForm({ ...form, purpose: e.target.value })}
+                      className={inputClass}
+                    >
+                      {BUS_PURPOSE_OPTIONS.map(opt => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* 5. Trans Description */}
+                  <div className="sm:col-span-2">
+                    <label className={labelClass}>Trans Description</label>
+                    <input
+                      type="text"
+                      value={form.remarks}
+                      onChange={e => setForm({ ...form, remarks: e.target.value })}
+                      placeholder="Enter transaction description..."
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {/* 6. Total Amount Paid */}
+                  <div>
+                    <label className={labelClass}>Total Amount Paid (PKR) *</label>
+                    <input
+                      type="number"
+                      step="1"
+                      min="1"
+                      required
+                      value={form.amount}
+                      onChange={e => setForm({ ...form, amount: e.target.value })}
+                      placeholder="0"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {/* Payment Method */}
+                  <div>
+                    <label className={labelClass}>Payment Method *</label>
+                    <select
+                      value={form.paymentMethod}
+                      onChange={e => setForm({ ...form, paymentMethod: e.target.value })}
+                      className={inputClass}
+                    >
+                      <option value="CASH">Cash in Hand</option>
+                      <option value="BANK">Bank Transfer / Online</option>
+                      <option value="CHEQUE">Cheque</option>
+                    </select>
+                  </div>
+
+                  {form.paymentMethod !== 'CASH' && (
+                    <div>
+                      <label className={labelClass}>Bank Account *</label>
+                      <select
+                        required
+                        value={form.bankAccountId}
+                        onChange={e => setForm({ ...form, bankAccountId: e.target.value })}
+                        className={inputClass}
+                      >
+                        <option value="">Select Deposit Bank Account</option>
+                        {bankAccounts.map(acc => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.accountName} ({acc.glCode})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {form.paymentMethod === 'CHEQUE' && (
+                    <div>
+                      <label className={labelClass}>Cheque Number</label>
+                      <input
+                        type="text"
+                        value={form.chequeNumber}
+                        onChange={e => setForm({ ...form, chequeNumber: e.target.value })}
+                        placeholder="e.g. CHQ-981240"
+                        className={inputClass}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+            <>
             <div className="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-800 flex items-center gap-3 bg-slate-800/40">
                 <span className="w-6 h-6 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold text-xs flex items-center justify-center shrink-0">01</span>
@@ -730,6 +957,8 @@ export const SpecializedRevenueForm = ({
                 </div>
               </div>
             </div>
+            </>
+            )}
           </div>
 
           {/* RIGHT: Actions + Info */}
