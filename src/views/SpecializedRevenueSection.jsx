@@ -466,7 +466,14 @@ export const SpecializedRevenueSection = ({
           <div>
             <div className="flex items-center gap-3">
               <div>
-                <h1 className="text-2xl font-extrabold text-slate-100 tracking-tight">{title}</h1>
+                <h1 className="text-2xl font-extrabold text-slate-100 tracking-tight flex items-center gap-2.5">
+                  {category === 'Bus Booking' && (
+                    <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 shrink-0">
+                      <Bus className="w-4 h-4" />
+                    </span>
+                  )}
+                  <span>{title}</span>
+                </h1>
                 <p className="text-sm text-slate-400 mt-1">{desc}</p>
               </div>
               <div className="ml-3 px-3 py-2 rounded-lg bg-slate-800/40 border border-slate-700">

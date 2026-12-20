@@ -468,7 +468,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
       });
       const receiptNo = (lastCollection?.receiptNo || 0) + 1;
       const incomingSlipNo = extractSlipNo(remarks);
-      if (incomingSlipNo) {
+      if (incomingSlipNo && category !== "Bus Booking") {
         assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
       }
       const newItem = await tx.revenueCollection.create({
@@ -626,7 +626,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
       }
       const finalSubTitle = resolvedSubTitle || linkedMember?.memberNo || null;
       const incomingSlipNo = extractSlipNo(remarks);
-      if (incomingSlipNo) {
+      if (incomingSlipNo && existingItem.category !== "Bus Booking") {
         const ownOldNorm = normalizeSlipNo(extractSlipNo(existingItem.remarks));
         const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
         assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");

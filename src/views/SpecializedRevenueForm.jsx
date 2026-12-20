@@ -408,8 +408,13 @@ export const SpecializedRevenueForm = ({
             <ChevronLeft className="w-4 h-4" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-slate-100">
-              {id ? `Edit ${activeCategory} Record` : `New ${activeCategory} Entry`}
+            <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
+              {isBusBooking && (
+                <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 shrink-0">
+                  <Bus className="w-4 h-4" />
+                </span>
+              )}
+              <span>{id ? `Edit ${activeCategory} Record` : `New ${activeCategory} Entry`}</span>
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">{activeDesc}</p>
           </div>
