@@ -10,6 +10,32 @@ import { PERMS } from "../_constants/permissions.js";
 import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from "../_utils/slip-number.js";
 const accountingTxOptions = { maxWait: 1e4, timeout: 3e4 };
 const ALLOWED_CATEGORIES = ["Zakat", "Fitra", "Membership Fee", "Bus Booking", "Haqqani Decoration"];
+let journalEntryIndexFixed = false;
+async function ensureSparseJournalEntryIndex() {
+  if (journalEntryIndexFixed) return;
+  try {
+    await prisma.$runCommandRaw({
+      dropIndexes: "RevenueCollection",
+      index: "RevenueCollection_journalEntryId_key"
+    });
+  } catch {
+  }
+  try {
+    await prisma.$runCommandRaw({
+      createIndexes: "RevenueCollection",
+      indexes: [
+        {
+          key: { journalEntryId: 1 },
+          name: "RevenueCollection_journalEntryId_partial_key",
+          unique: true,
+          partialFilterExpression: { journalEntryId: { $type: "string" } }
+        }
+      ]
+    });
+  } catch {
+  }
+  journalEntryIndexFixed = true;
+}
 async function getIncomeAccountForCategory(category, tx) {
   if (/haqqani|decoration/i.test(category)) {
     const haqqaniAcc = await tx.account.findFirst({
@@ -431,6 +457,9 @@ var revenue_collections_default = makeHandler(async (req, res) => {
     } else {
       debitAccountId = bankAccountId;
     }
+    if (parsedAmount === 0) {
+      await ensureSparseJournalEntryIndex();
+    }
     const result = await prisma.$transaction(async (tx) => {
       if (category === "Membership Fee") {
         linkedMember = await syncMembershipFeeMember(tx, {
@@ -497,7 +526,7 @@ var revenue_collections_default = makeHandler(async (req, res) => {
           chequeNumber: chequeNumber || null,
           status: "POSTED",
           remarks: remarks || null,
-          journalEntryId: postingResult ? postingResult.journalEntry.id : null,
+          ...postingResult ? { journalEntryId: postingResult.journalEntry.id } : {},
           createdById: req.user.id
         },
         include: {
@@ -613,6 +642,9 @@ var revenue_collections_default = makeHandler(async (req, res) => {
     }
     if ((paymentMethod === "BANK" || paymentMethod === "CHEQUE") && !bankAccountId) {
       return res.status(400).json({ error: { message: "Bank account is required for Bank/Cheque payment methods", status: 400 } });
+    }
+    if (parsedAmount === 0) {
+      await ensureSparseJournalEntryIndex();
     }
     const updatedItem = await prisma.$transaction(async (tx) => {
       if (category === "Membership Fee") {

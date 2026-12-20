@@ -18,6 +18,35 @@ const accountingTxOptions = { maxWait: 10000, timeout: 30000 };
 // reporting (CategorizedRevenues.jsx groups by exactly this fixed set).
 const ALLOWED_CATEGORIES = ['Zakat', 'Fitra', 'Membership Fee', 'Bus Booking', 'Haqqani Decoration'];
 
+let journalEntryIndexFixed = false;
+async function ensureSparseJournalEntryIndex() {
+  if (journalEntryIndexFixed) return;
+  try {
+    await prisma.$runCommandRaw({
+      dropIndexes: 'RevenueCollection',
+      index: 'RevenueCollection_journalEntryId_key',
+    });
+  } catch {
+    // Index may already be dropped or not exist
+  }
+  try {
+    await prisma.$runCommandRaw({
+      createIndexes: 'RevenueCollection',
+      indexes: [
+        {
+          key: { journalEntryId: 1 },
+          name: 'RevenueCollection_journalEntryId_partial_key',
+          unique: true,
+          partialFilterExpression: { journalEntryId: { $type: 'string' } },
+        },
+      ],
+    });
+  } catch {
+    // Partial index may already exist
+  }
+  journalEntryIndexFixed = true;
+}
+
 async function getIncomeAccountForCategory(category: string, tx: any) {
   if (/haqqani|decoration/i.test(category)) {
     const haqqaniAcc = await tx.account.findFirst({
@@ -396,7 +425,11 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         debitAccountId = item.bankAccountId;
       }
 
-      const result = await prisma.$transaction(async (tx) => {
+      if (parsedAmount === 0) {
+      await ensureSparseJournalEntryIndex();
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
         if (Number(item.amount) <= 0) {
           const approvedItem = await tx.revenueCollection.update({
             where: { id },
@@ -449,7 +482,11 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       if (!item) return res.status(404).json({ error: { message: 'Record not found', status: 404 } });
       if (item.status !== 'POSTED') return res.status(400).json({ error: { message: 'Record is not posted to ledger', status: 400 } });
 
-      const result = await prisma.$transaction(async (tx) => {
+      if (parsedAmount === 0) {
+      await ensureSparseJournalEntryIndex();
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
         if (item.journalEntryId) {
           try {
             await AccountingService.deleteJournalEntry(tx, item.journalEntryId, req.user!.id, `Reverted ${item.category}`);
@@ -512,6 +549,10 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       debitAccountId = cashAccount.id;
     } else {
       debitAccountId = bankAccountId;
+    }
+
+    if (parsedAmount === 0) {
+      await ensureSparseJournalEntryIndex();
     }
 
     const result = await prisma.$transaction(async (tx) => {
@@ -590,7 +631,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           chequeNumber: chequeNumber || null,
           status: 'POSTED',
           remarks: remarks || null,
-          journalEntryId: postingResult ? postingResult.journalEntry.id : null,
+          ...(postingResult ? { journalEntryId: postingResult.journalEntry.id } : {}),
           createdById: req.user!.id
         },
         include: {
@@ -739,6 +780,10 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     }
     if ((paymentMethod === 'BANK' || paymentMethod === 'CHEQUE') && !bankAccountId) {
       return res.status(400).json({ error: { message: 'Bank account is required for Bank/Cheque payment methods', status: 400 } });
+    }
+
+    if (parsedAmount === 0) {
+      await ensureSparseJournalEntryIndex();
     }
 
     const updatedItem = await prisma.$transaction(async (tx) => {
