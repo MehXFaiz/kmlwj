@@ -88,7 +88,7 @@ var simple_income_default = makeHandler(async (req, res) => {
       });
       const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
       if (incomingSlipNo) {
-        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: "simpleIncome" }), "entry");
       }
       const income = await tx.simpleIncome.create({
         data: {
@@ -134,9 +134,7 @@ var simple_income_default = makeHandler(async (req, res) => {
       if (!existing) throw new Error("Income not found");
       const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
       if (incomingSlipNo) {
-        const ownOldSlip = extractSlipNo(existing.reference) || extractSlipNo(existing.description);
-        const ownOldNorm = normalizeSlipNo(ownOldSlip);
-        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        const usedSlips = await collectUsedSlipNos(tx, { module: "simpleIncome", excludeId: existing.id });
         assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
       }
       if (existing.journalEntryId) {

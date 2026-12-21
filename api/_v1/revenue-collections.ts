@@ -662,7 +662,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
       const incomingSlipNo = extractSlipNo(remarks);
       if (incomingSlipNo && category !== 'Bus Booking') {
-        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: 'revenueCollection', category }), 'entry');
       }
 
       const newItem = await tx.revenueCollection.create({
@@ -863,9 +863,8 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       const finalSubTitle = resolvedSubTitle || linkedMember?.memberNo || null;
 
       const incomingSlipNo = extractSlipNo(remarks);
-      if (incomingSlipNo && existingItem.category !== 'Bus Booking') {
-        const ownOldNorm = normalizeSlipNo(extractSlipNo(existingItem.remarks));
-        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+      if (incomingSlipNo && category !== 'Bus Booking') {
+        const usedSlips = await collectUsedSlipNos(tx, { module: 'revenueCollection', category, excludeId: existingItem.id });
         assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
       }
 

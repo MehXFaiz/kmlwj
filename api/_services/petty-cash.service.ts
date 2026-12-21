@@ -344,7 +344,7 @@ export class PettyCashService {
     return await prisma.$transaction(async (tx) => {
       const incomingSlipNo = extractSlipNo(data.referenceNo) || extractSlipNo(data.narration);
       if (incomingSlipNo) {
-        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: 'pettyCash' }), 'entry');
       }
 
       // Validate source account exists and is a Cash or Bank Asset account
@@ -522,7 +522,7 @@ export class PettyCashService {
     return await prisma.$transaction(async (tx) => {
       const incomingSlipNo = extractSlipNo(data.referenceNo) || extractSlipNo(data.narration);
       if (incomingSlipNo) {
-        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: 'pettyCash' }), 'entry');
       }
 
       // Re-verify Petty Cash Balance inside atomic transaction with database read
@@ -913,8 +913,7 @@ export class PettyCashService {
     return await prisma.$transaction(async (tx) => {
       const incomingSlipNo = extractSlipNo(newReferenceNo) || extractSlipNo(newNarration);
       if (incomingSlipNo) {
-        const ownOldNorm = normalizeSlipNo(extractSlipNo(pcTx.referenceNo) || extractSlipNo(pcTx.narration));
-        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        const usedSlips = await collectUsedSlipNos(tx, { module: 'pettyCash', excludeId: pcTx.id });
         assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
       }
 

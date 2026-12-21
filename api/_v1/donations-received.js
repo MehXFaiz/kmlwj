@@ -346,7 +346,7 @@ var donations_received_default = makeHandler(async (req, res) => {
           }
           const incomingSlipNo = extractSlipNo(referenceNo) || extractSlipNo(narration);
           if (incomingSlipNo) {
-            assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+            assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: "donation" }), "entry");
           }
           const newReceipt = await tx.donationReceived.create({
             data: {
@@ -447,8 +447,7 @@ var donations_received_default = makeHandler(async (req, res) => {
     }
     const incomingSlipNo = extractSlipNo(referenceNo) || extractSlipNo(narration);
     if (incomingSlipNo) {
-      const ownOldNorm = normalizeSlipNo(extractSlipNo(existing.referenceNo) || extractSlipNo(existing.narration));
-      const usedSlips = (await collectUsedSlipNos(prisma)).filter((s) => s !== ownOldNorm);
+      const usedSlips = await collectUsedSlipNos(prisma, { module: "donation", excludeId: existing.id });
       assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
     }
     const result = await prisma.$transaction(async (tx) => {

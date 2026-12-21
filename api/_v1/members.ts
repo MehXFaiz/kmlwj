@@ -266,7 +266,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     logger.info({ photoUrl, cnicFrontUrl, cnicBackUrl }, 'Saving new member with image URLs');
 
     if (slipNumber && String(slipNumber).trim()) {
-      assertSlipNoAvailable(slipNumber, await collectUsedSlipNos(prisma), 'entry');
+      assertSlipNoAvailable(slipNumber, await collectUsedSlipNos(prisma, { module: 'member' }), 'entry');
     }
 
     let newMember;
@@ -491,8 +491,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     }
 
     if (slipNumber !== undefined && slipNumber !== null && String(slipNumber).trim()) {
-      const ownOldNorm = normalizeSlipNo(existingMember.slipNumber);
-      const usedSlips = (await collectUsedSlipNos(prisma)).filter((s) => s !== ownOldNorm);
+      const usedSlips = await collectUsedSlipNos(prisma, { module: 'member', excludeId: id });
       assertSlipNoAvailable(slipNumber, usedSlips, 'entry');
     }
 

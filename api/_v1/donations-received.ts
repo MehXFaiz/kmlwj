@@ -400,7 +400,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
           const incomingSlipNo = extractSlipNo(referenceNo) || extractSlipNo(narration);
           if (incomingSlipNo) {
-            assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+            assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: 'donation' }), 'entry');
           }
 
           const newReceipt = await tx.donationReceived.create({
@@ -515,8 +515,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
     const incomingSlipNo = extractSlipNo(referenceNo) || extractSlipNo(narration);
     if (incomingSlipNo) {
-      const ownOldNorm = normalizeSlipNo(extractSlipNo(existing.referenceNo) || extractSlipNo(existing.narration));
-      const usedSlips = (await collectUsedSlipNos(prisma)).filter((s) => s !== ownOldNorm);
+      const usedSlips = await collectUsedSlipNos(prisma, { module: 'donation', excludeId: existing.id });
       assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
     }
 

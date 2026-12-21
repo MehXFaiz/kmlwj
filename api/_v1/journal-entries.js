@@ -111,7 +111,7 @@ var journal_entries_default = makeHandler(async (req, res) => {
         const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
         const isBusBookingSlipRef = /bus\s*booking/i.test(String(reference || "")) || /bus\s*booking/i.test(String(description || ""));
         if (incomingSlipNo && !isBusBookingSlipRef) {
-          assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+          assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: "journalEntry" }), "entry");
         }
         const payloadLines = lines.map((l) => ({
           accountCode: l.accountCode,
@@ -222,8 +222,7 @@ var journal_entries_default = makeHandler(async (req, res) => {
         const incomingSlipNo = extractSlipNo(newRef) || extractSlipNo(newDesc);
         const isBusBookingSlipRef = /bus\s*booking/i.test(String(newRef || "")) || /bus\s*booking/i.test(String(newDesc || ""));
         if (incomingSlipNo && !isBusBookingSlipRef) {
-          const ownOldSlip = normalizeSlipNo(extractSlipNo(je.reference) || extractSlipNo(je.description));
-          const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldSlip);
+          const usedSlips = await collectUsedSlipNos(tx, { module: "journalEntry", excludeId: je.id });
           assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
         }
         let plannedLines = null;

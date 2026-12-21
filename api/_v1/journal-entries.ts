@@ -143,7 +143,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         const incomingSlipNo = extractSlipNo(reference) || extractSlipNo(description);
         const isBusBookingSlipRef = /bus\s*booking/i.test(String(reference || '')) || /bus\s*booking/i.test(String(description || ''));
         if (incomingSlipNo && !isBusBookingSlipRef) {
-          assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+          assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: 'journalEntry' }), 'entry');
         }
 
         const payloadLines = lines.map(l => ({
@@ -283,14 +283,13 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         const newDesc = description !== undefined ? description : je.description;
         const newStatus = status || je.status;
 
-        // Slip numbers are unique across the whole system. Exclude this
-        // entry's own previous slip so re-saving it unchanged never clashes
-        // with itself while still blocking a slip another record already owns.
+        // Slip numbers are unique within Journal Entries. Exclude this
+        // entry's own record so re-saving it unchanged never clashes with
+        // itself while still blocking a slip another journal entry owns.
         const incomingSlipNo = extractSlipNo(newRef) || extractSlipNo(newDesc);
         const isBusBookingSlipRef = /bus\s*booking/i.test(String(newRef || '')) || /bus\s*booking/i.test(String(newDesc || ''));
         if (incomingSlipNo && !isBusBookingSlipRef) {
-          const ownOldSlip = normalizeSlipNo(extractSlipNo(je.reference) || extractSlipNo(je.description));
-          const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldSlip);
+          const usedSlips = await collectUsedSlipNos(tx, { module: 'journalEntry', excludeId: je.id });
           assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
         }
 

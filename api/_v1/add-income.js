@@ -162,7 +162,7 @@ var add_income_default = makeHandler(async (req, res) => {
       const cleanSubCategory = subCategory && subCategory.trim() ? subCategory.trim() : null;
       const incomingSlipNo = extractSlipNo(referenceNumber) || extractSlipNo(remarks);
       if (incomingSlipNo) {
-        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), "entry");
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: "addIncome" }), "entry");
       }
       const incomeRecord = await tx.addIncomeRecord.create({
         data: {
@@ -215,9 +215,7 @@ var add_income_default = makeHandler(async (req, res) => {
       }
       const incomingSlipNo = extractSlipNo(referenceNumber) || extractSlipNo(remarks);
       if (incomingSlipNo) {
-        const ownOldSlip = extractSlipNo(existing.referenceNumber) || extractSlipNo(existing.remarks);
-        const ownOldNorm = normalizeSlipNo(ownOldSlip);
-        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        const usedSlips = await collectUsedSlipNos(tx, { module: "addIncome", excludeId: existing.id });
         assertSlipNoAvailable(incomingSlipNo, usedSlips, "entry");
       }
       if (existing.journalEntryId) {

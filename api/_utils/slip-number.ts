@@ -3,12 +3,23 @@
  *
  * Several voucher modules let the user type a "SLIP #" free-text value that the
  * UI embeds into a reference/description string as `SLIP # <value>` (or
- * `Slip No: <value>`). These helpers pull that value back out so the app can
- * reject a slip number that is already used anywhere else, so no two entries
- * can ever share the same slip number.
+ * `Slip No: <value>`). These helpers pull that value back out so each module
+ * (or revenue-collection category) can reject duplicate slip numbers within its
+ * own scope while still allowing the same slip number in a different module or
+ * category.
  */
 
 const SLIP_PATTERN = /(?:SLIP\s*#\s*:?|Slip\s*No\s*:?)\s*([^|]+)/i;
+
+export type SlipScope =
+  | { module: 'simpleExpense'; excludeId?: string }
+  | { module: 'simpleIncome'; excludeId?: string }
+  | { module: 'addIncome'; excludeId?: string }
+  | { module: 'revenueCollection'; category: string; excludeId?: string }
+  | { module: 'pettyCash'; excludeId?: string }
+  | { module: 'donation'; excludeId?: string }
+  | { module: 'member'; excludeId?: string }
+  | { module: 'journalEntry'; excludeId?: string };
 
 /** Extracts the slip number embedded in a free-text reference/description. */
 export function extractSlipNo(text: unknown): string | null {
@@ -53,48 +64,14 @@ export function assertSlipNoAvailable(
 const containsSlip = { contains: 'SLIP', mode: 'insensitive' as const };
 
 /**
- * Collects every slip number already in use across all voucher modules (income,
- * expense, petty cash, donations, members and manual journal vouchers), returned
- * in normalized form. Modules assert an incoming slip against this list so the
- * same slip number can never be reused anywhere in the app.
+ * Collects slip numbers already in use within the given module/category scope,
+ * returned in normalized form. Passing `excludeId` omits the record being
+ * edited so re-saving it unchanged never clashes with itself.
  */
-export async function collectUsedSlipNos(client: any): Promise<string[]> {
-  const [expenses, incomes, addIncomes, revenueCollections, petty, donations, members, journals] = await Promise.all([
-    client.simpleExpense.findMany({
-      where: { isDeleted: false, OR: [{ reference: containsSlip }, { description: containsSlip }] },
-      select: { reference: true, description: true },
-    }),
-    client.simpleIncome.findMany({
-      where: { isDeleted: false, OR: [{ reference: containsSlip }, { description: containsSlip }] },
-      select: { reference: true, description: true },
-    }),
-    client.addIncomeRecord.findMany({
-      where: { isDeleted: false, OR: [{ referenceNumber: containsSlip }, { remarks: containsSlip }] },
-      select: { referenceNumber: true, remarks: true },
-    }),
-    client.revenueCollection.findMany({
-      where: { isDeleted: false, category: { not: 'Bus Booking' }, remarks: containsSlip },
-      select: { remarks: true },
-    }),
-    client.pettyCashTransaction.findMany({
-      where: { isDeleted: false, OR: [{ referenceNo: containsSlip }, { narration: containsSlip }] },
-      select: { referenceNo: true, narration: true },
-    }),
-    client.donationReceived.findMany({
-      where: { isDeleted: false, OR: [{ referenceNo: containsSlip }, { narration: containsSlip }] },
-      select: { referenceNo: true, narration: true },
-    }),
-    client.member.findMany({
-      where: { isDeleted: false, slipNumber: { not: null } },
-      select: { slipNumber: true },
-    }),
-    client.journalEntry.findMany({
-      where: { isDeleted: false, OR: [{ reference: containsSlip }, { description: containsSlip }] },
-      select: { reference: true, description: true },
-    }),
-  ]);
-
+export async function collectUsedSlipNos(client: any, scope: SlipScope): Promise<string[]> {
+  const notSelf = scope.excludeId ? { id: { not: scope.excludeId } } : {};
   const slips: string[] = [];
+
   const addEmbedded = (...values: unknown[]) => {
     for (const value of values) {
       const slip = extractSlipNo(value);
@@ -103,17 +80,75 @@ export async function collectUsedSlipNos(client: any): Promise<string[]> {
     }
   };
 
-  for (const r of expenses) addEmbedded(r.reference, r.description);
-  for (const r of incomes) addEmbedded(r.reference, r.description);
-  for (const r of addIncomes) addEmbedded(r.referenceNumber, r.remarks);
-  for (const r of revenueCollections) addEmbedded(r.remarks);
-  for (const r of petty) addEmbedded(r.referenceNo, r.narration);
-  for (const r of donations) addEmbedded(r.referenceNo, r.narration);
-  for (const r of members) {
-    const normalized = normalizeSlipNo(r.slipNumber);
-    if (normalized) slips.push(normalized);
+  switch (scope.module) {
+    case 'simpleExpense': {
+      const rows = await client.simpleExpense.findMany({
+        where: { isDeleted: false, ...notSelf, OR: [{ reference: containsSlip }, { description: containsSlip }] },
+        select: { reference: true, description: true },
+      });
+      for (const r of rows) addEmbedded(r.reference, r.description);
+      break;
+    }
+    case 'simpleIncome': {
+      const rows = await client.simpleIncome.findMany({
+        where: { isDeleted: false, ...notSelf, OR: [{ reference: containsSlip }, { description: containsSlip }] },
+        select: { reference: true, description: true },
+      });
+      for (const r of rows) addEmbedded(r.reference, r.description);
+      break;
+    }
+    case 'addIncome': {
+      const rows = await client.addIncomeRecord.findMany({
+        where: { isDeleted: false, ...notSelf, OR: [{ referenceNumber: containsSlip }, { remarks: containsSlip }] },
+        select: { referenceNumber: true, remarks: true },
+      });
+      for (const r of rows) addEmbedded(r.referenceNumber, r.remarks);
+      break;
+    }
+    case 'revenueCollection': {
+      const rows = await client.revenueCollection.findMany({
+        where: { isDeleted: false, category: scope.category, ...notSelf, remarks: containsSlip },
+        select: { remarks: true },
+      });
+      for (const r of rows) addEmbedded(r.remarks);
+      break;
+    }
+    case 'pettyCash': {
+      const rows = await client.pettyCashTransaction.findMany({
+        where: { isDeleted: false, ...notSelf, OR: [{ referenceNo: containsSlip }, { narration: containsSlip }] },
+        select: { referenceNo: true, narration: true },
+      });
+      for (const r of rows) addEmbedded(r.referenceNo, r.narration);
+      break;
+    }
+    case 'donation': {
+      const rows = await client.donationReceived.findMany({
+        where: { isDeleted: false, ...notSelf, OR: [{ referenceNo: containsSlip }, { narration: containsSlip }] },
+        select: { referenceNo: true, narration: true },
+      });
+      for (const r of rows) addEmbedded(r.referenceNo, r.narration);
+      break;
+    }
+    case 'member': {
+      const rows = await client.member.findMany({
+        where: { isDeleted: false, ...notSelf, slipNumber: { not: null } },
+        select: { slipNumber: true },
+      });
+      for (const r of rows) {
+        const normalized = normalizeSlipNo(r.slipNumber);
+        if (normalized) slips.push(normalized);
+      }
+      break;
+    }
+    case 'journalEntry': {
+      const rows = await client.journalEntry.findMany({
+        where: { isDeleted: false, ...notSelf, OR: [{ reference: containsSlip }, { description: containsSlip }] },
+        select: { reference: true, description: true },
+      });
+      for (const r of rows) addEmbedded(r.reference, r.description);
+      break;
+    }
   }
-  for (const r of journals) addEmbedded(r.reference, r.description);
 
   return slips;
 }

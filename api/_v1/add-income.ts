@@ -198,7 +198,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
       const incomingSlipNo = extractSlipNo(referenceNumber) || extractSlipNo(remarks);
       if (incomingSlipNo) {
-        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx), 'entry');
+        assertSlipNoAvailable(incomingSlipNo, await collectUsedSlipNos(tx, { module: 'addIncome' }), 'entry');
       }
 
       const incomeRecord = await tx.addIncomeRecord.create({
@@ -262,9 +262,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
 
       const incomingSlipNo = extractSlipNo(referenceNumber) || extractSlipNo(remarks);
       if (incomingSlipNo) {
-        const ownOldSlip = extractSlipNo(existing.referenceNumber) || extractSlipNo(existing.remarks);
-        const ownOldNorm = normalizeSlipNo(ownOldSlip);
-        const usedSlips = (await collectUsedSlipNos(tx)).filter((s) => s !== ownOldNorm);
+        const usedSlips = await collectUsedSlipNos(tx, { module: 'addIncome', excludeId: existing.id });
         assertSlipNoAvailable(incomingSlipNo, usedSlips, 'entry');
       }
 

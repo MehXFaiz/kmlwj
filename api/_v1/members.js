@@ -261,7 +261,7 @@ var members_default = makeHandler(async (req, res) => {
     } = validated;
     logger.info({ photoUrl, cnicFrontUrl, cnicBackUrl }, "Saving new member with image URLs");
     if (slipNumber && String(slipNumber).trim()) {
-      assertSlipNoAvailable(slipNumber, await collectUsedSlipNos(prisma), "entry");
+      assertSlipNoAvailable(slipNumber, await collectUsedSlipNos(prisma, { module: "member" }), "entry");
     }
     let newMember;
     let cnicToUse = cnic || null;
@@ -481,8 +481,7 @@ var members_default = makeHandler(async (req, res) => {
       existingMember.memberNo = await assignMemberNo(id);
     }
     if (slipNumber !== void 0 && slipNumber !== null && String(slipNumber).trim()) {
-      const ownOldNorm = normalizeSlipNo(existingMember.slipNumber);
-      const usedSlips = (await collectUsedSlipNos(prisma)).filter((s) => s !== ownOldNorm);
+      const usedSlips = await collectUsedSlipNos(prisma, { module: "member", excludeId: id });
       assertSlipNoAvailable(slipNumber, usedSlips, "entry");
     }
     const updatedMember = await prisma.member.update({
