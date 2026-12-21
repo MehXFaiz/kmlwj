@@ -528,8 +528,16 @@ export const SpecializedRevenueSection = ({
               </div>
               <div className="ml-3 px-3 py-2 rounded-lg bg-slate-800/40 border border-slate-700">
                 <p className="text-[11px] text-slate-400">{period !== 'all' ? 'Filtered Income' : 'Total Income'}</p>
-                <p className="text-lg font-bold text-emerald-300">Rs. {totalAmount.toLocaleString()}</p>
+                <p className="text-lg font-bold text-emerald-300">
+                  Rs. {(isDebitCreditLedger ? ledgerMetrics.totalCredit : totalAmount).toLocaleString()}
+                </p>
               </div>
+              {isDebitCreditLedger && (
+                <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30">
+                  <p className="text-[11px] text-rose-300">Dues</p>
+                  <p className="text-lg font-bold text-rose-400">Rs. {ledgerMetrics.totalDues.toLocaleString()}</p>
+                </div>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-3">
