@@ -390,6 +390,9 @@ export const SpecializedRevenueForm = ({
         subTitle: isBusBooking ? form.purpose : isDebitCreditLedger ? null : form.subTitle,
         category: activeCategory,
         entryType: isDebitCreditLedger ? form.entryType : 'CREDIT',
+        paymentMethod: (isDebitCreditLedger && form.entryType === 'DEBIT') ? 'CASH' : form.paymentMethod,
+        bankAccountId: (isDebitCreditLedger && form.entryType === 'DEBIT') ? '' : form.bankAccountId,
+        chequeNumber: (isDebitCreditLedger && form.entryType === 'DEBIT') ? '' : form.chequeNumber,
         memberId: form.memberId || undefined,
         amount: Number(form.amount),
         quantity: form.quantity ? Number(form.quantity) : null,
@@ -563,49 +566,59 @@ export const SpecializedRevenueForm = ({
                     />
                   </div>
 
-                  {/* Payment Method */}
-                  <div>
-                    <label className={labelClass}>Payment Method *</label>
-                    <select
-                      value={form.paymentMethod}
-                      onChange={e => setForm({ ...form, paymentMethod: e.target.value })}
-                      className={inputClass}
-                    >
-                      <option value="CASH">Cash in Hand</option>
-                      <option value="BANK">Bank Transfer / Online</option>
-                      <option value="CHEQUE">Cheque</option>
-                    </select>
-                  </div>
+                  {/* Payment Method (only for Credit / Income entries) */}
+                  {form.entryType === 'CREDIT' ? (
+                    <>
+                      <div>
+                        <label className={labelClass}>Payment Method *</label>
+                        <select
+                          value={form.paymentMethod}
+                          onChange={e => setForm({ ...form, paymentMethod: e.target.value })}
+                          className={inputClass}
+                        >
+                          <option value="CASH">Cash in Hand</option>
+                          <option value="BANK">Bank Transfer / Online</option>
+                          <option value="CHEQUE">Cheque</option>
+                        </select>
+                      </div>
 
-                  {form.paymentMethod !== 'CASH' && (
-                    <div>
-                      <label className={labelClass}>Bank Account *</label>
-                      <select
-                        required
-                        value={form.bankAccountId}
-                        onChange={e => setForm({ ...form, bankAccountId: e.target.value })}
-                        className={inputClass}
-                      >
-                        <option value="">Select Deposit Bank Account</option>
-                        {bankAccounts.map(acc => (
-                          <option key={acc.id} value={acc.id}>
-                            {acc.accountName} ({acc.glCode})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
+                      {form.paymentMethod !== 'CASH' && (
+                        <div>
+                          <label className={labelClass}>Bank Account *</label>
+                          <select
+                            required
+                            value={form.bankAccountId}
+                            onChange={e => setForm({ ...form, bankAccountId: e.target.value })}
+                            className={inputClass}
+                          >
+                            <option value="">Select Deposit Bank Account</option>
+                            {bankAccounts.map(acc => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.accountName} ({acc.glCode})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
 
-                  {form.paymentMethod === 'CHEQUE' && (
-                    <div>
-                      <label className={labelClass}>Cheque Number</label>
-                      <input
-                        type="text"
-                        value={form.chequeNumber}
-                        onChange={e => setForm({ ...form, chequeNumber: e.target.value })}
-                        placeholder="e.g. CHQ-981240"
-                        className={inputClass}
-                      />
+                      {form.paymentMethod === 'CHEQUE' && (
+                        <div>
+                          <label className={labelClass}>Cheque Number</label>
+                          <input
+                            type="text"
+                            value={form.chequeNumber}
+                            onChange={e => setForm({ ...form, chequeNumber: e.target.value })}
+                            placeholder="e.g. CHQ-981240"
+                            className={inputClass}
+                          />
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="flex items-center">
+                      <div className="w-full rounded-xl bg-rose-500/5 border border-rose-500/20 px-3.5 py-2.5 text-xs text-rose-300">
+                        Debit entries are recorded in the {activeTitle} balance only and do not deduct from Cash in Hand or Bank.
+                      </div>
                     </div>
                   )}
 
@@ -757,49 +770,59 @@ export const SpecializedRevenueForm = ({
                     />
                   </div>
 
-                  {/* Payment Method */}
-                  <div>
-                    <label className={labelClass}>Payment Method *</label>
-                    <select
-                      value={form.paymentMethod}
-                      onChange={e => setForm({ ...form, paymentMethod: e.target.value })}
-                      className={inputClass}
-                    >
-                      <option value="CASH">Cash in Hand</option>
-                      <option value="BANK">Bank Transfer / Online</option>
-                      <option value="CHEQUE">Cheque</option>
-                    </select>
-                  </div>
+                  {/* Payment Method (only for Credit / Income entries) */}
+                  {form.entryType === 'CREDIT' ? (
+                    <>
+                      <div>
+                        <label className={labelClass}>Payment Method *</label>
+                        <select
+                          value={form.paymentMethod}
+                          onChange={e => setForm({ ...form, paymentMethod: e.target.value })}
+                          className={inputClass}
+                        >
+                          <option value="CASH">Cash in Hand</option>
+                          <option value="BANK">Bank Transfer / Online</option>
+                          <option value="CHEQUE">Cheque</option>
+                        </select>
+                      </div>
 
-                  {form.paymentMethod !== 'CASH' && (
-                    <div>
-                      <label className={labelClass}>Bank Account *</label>
-                      <select
-                        required
-                        value={form.bankAccountId}
-                        onChange={e => setForm({ ...form, bankAccountId: e.target.value })}
-                        className={inputClass}
-                      >
-                        <option value="">Select Deposit Bank Account</option>
-                        {bankAccounts.map(acc => (
-                          <option key={acc.id} value={acc.id}>
-                            {acc.accountName} ({acc.glCode})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
+                      {form.paymentMethod !== 'CASH' && (
+                        <div>
+                          <label className={labelClass}>Bank Account *</label>
+                          <select
+                            required
+                            value={form.bankAccountId}
+                            onChange={e => setForm({ ...form, bankAccountId: e.target.value })}
+                            className={inputClass}
+                          >
+                            <option value="">Select Deposit Bank Account</option>
+                            {bankAccounts.map(acc => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.accountName} ({acc.glCode})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
 
-                  {form.paymentMethod === 'CHEQUE' && (
-                    <div>
-                      <label className={labelClass}>Cheque Number</label>
-                      <input
-                        type="text"
-                        value={form.chequeNumber}
-                        onChange={e => setForm({ ...form, chequeNumber: e.target.value })}
-                        placeholder="e.g. CHQ-981240"
-                        className={inputClass}
-                      />
+                      {form.paymentMethod === 'CHEQUE' && (
+                        <div>
+                          <label className={labelClass}>Cheque Number</label>
+                          <input
+                            type="text"
+                            value={form.chequeNumber}
+                            onChange={e => setForm({ ...form, chequeNumber: e.target.value })}
+                            placeholder="e.g. CHQ-981240"
+                            className={inputClass}
+                          />
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="flex items-center">
+                      <div className="w-full rounded-xl bg-rose-500/5 border border-rose-500/20 px-3.5 py-2.5 text-xs text-rose-300">
+                        Debit entries are recorded in the {activeTitle} balance only and do not deduct from Cash in Hand or Bank.
+                      </div>
                     </div>
                   )}
                 </div>

@@ -141,32 +141,9 @@ async function postRevenueCollectionEntry(tx: any, params: {
 }) {
   const normalizedType = String(params.entryType || 'CREDIT').toUpperCase() === 'DEBIT' ? 'DEBIT' : 'CREDIT';
   if (normalizedType === 'DEBIT') {
-    return AccountingService.postTransaction(tx, {
-      voucherType: 'BP',
-      postingDate: params.postingDate,
-      reference: params.reference,
-      description: params.description,
-      module: params.category,
-      postedBy: params.postedBy,
-      ipAddress: params.ipAddress,
-      userAgent: params.userAgent,
-      lines: [
-        {
-          accountId: params.incomeAccountId,
-          accountType: 'REVENUE',
-          debit: params.amount,
-          credit: 0,
-          description: `Debit: ${params.description}`,
-        },
-        {
-          accountId: params.cashOrBankAccountId,
-          accountType: 'ASSET',
-          debit: 0,
-          credit: params.amount,
-          description: `Payment: ${params.description}`,
-        },
-      ],
-    });
+    // Debit entries in Haqqani Decoration / Lights & Sounds track party dues/opening balances
+    // and must not deduct from Cash in Hand or Bank Accounts in the General Ledger.
+    return null;
   }
   return AccountingService.postReceipt(tx, {
     amount: params.amount,
@@ -499,12 +476,12 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
         debitAccountId = item.bankAccountId;
       }
 
-      if (parsedAmount === 0) {
-      await ensureSparseJournalEntryIndex();
-    }
+      if (Number(item.amount) <= 0 || String((item as any).entryType || 'CREDIT').toUpperCase() === 'DEBIT') {
+        await ensureSparseJournalEntryIndex();
+      }
 
     const result = await prisma.$transaction(async (tx) => {
-        if (Number(item.amount) <= 0) {
+        if (Number(item.amount) <= 0 || String((item as any).entryType || 'CREDIT').toUpperCase() === 'DEBIT') {
           const approvedItem = await tx.revenueCollection.update({
             where: { id },
             data: { status: 'POSTED', journalEntryId: null }
@@ -626,7 +603,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       debitAccountId = bankAccountId;
     }
 
-    if (parsedAmount === 0) {
+    if (parsedAmount === 0 || normalizedEntryType === 'DEBIT') {
       await ensureSparseJournalEntryIndex();
     }
 
@@ -859,7 +836,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       return res.status(400).json({ error: { message: 'Bank account is required for Bank/Cheque payment methods', status: 400 } });
     }
 
-    if (parsedAmount === 0) {
+    if (parsedAmount === 0 || normalizedEntryType === 'DEBIT') {
       await ensureSparseJournalEntryIndex();
     }
 
