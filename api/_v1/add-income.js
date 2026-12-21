@@ -8,6 +8,32 @@ import { logAudit } from "../_utils/audit.js";
 import { PERMS } from "../_constants/permissions.js";
 import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlipNo } from "../_utils/slip-number.js";
 const accountingTxOptions = { maxWait: 1e4, timeout: 3e4 };
+let journalEntryIndexFixed = false;
+async function ensureSparseJournalEntryIndex() {
+  if (journalEntryIndexFixed) return;
+  try {
+    await prisma.$runCommandRaw({
+      dropIndexes: "AddIncomeRecord",
+      index: "AddIncomeRecord_journalEntryId_key"
+    });
+  } catch {
+  }
+  try {
+    await prisma.$runCommandRaw({
+      createIndexes: "AddIncomeRecord",
+      indexes: [
+        {
+          key: { journalEntryId: 1 },
+          name: "AddIncomeRecord_journalEntryId_partial_key",
+          unique: true,
+          partialFilterExpression: { journalEntryId: { $type: "string" } }
+        }
+      ]
+    });
+  } catch {
+  }
+  journalEntryIndexFixed = true;
+}
 var add_income_default = makeHandler(async (req, res) => {
   const authenticated = await verifyAuth(req, res);
   if (!authenticated || !req.user) return;
@@ -124,6 +150,7 @@ var add_income_default = makeHandler(async (req, res) => {
       return res.status(400).json({ error: { message: amountCheck.message, status: 400 } });
     }
     const numAmount = amountCheck.amount;
+    await ensureSparseJournalEntryIndex();
     const result = await prisma.$transaction(async (tx) => {
       let category;
       if (categoryId === "CUSTOM" || customCategoryName && customCategoryName.trim()) {

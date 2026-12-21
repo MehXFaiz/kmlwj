@@ -11,6 +11,35 @@ import { assertSlipNoAvailable, collectUsedSlipNos, extractSlipNo, normalizeSlip
 
 const accountingTxOptions = { maxWait: 10000, timeout: 30000 };
 
+let journalEntryIndexFixed = false;
+async function ensureSparseJournalEntryIndex() {
+  if (journalEntryIndexFixed) return;
+  try {
+    await prisma.$runCommandRaw({
+      dropIndexes: 'AddIncomeRecord',
+      index: 'AddIncomeRecord_journalEntryId_key',
+    });
+  } catch {
+    // Index may already be dropped or not exist
+  }
+  try {
+    await prisma.$runCommandRaw({
+      createIndexes: 'AddIncomeRecord',
+      indexes: [
+        {
+          key: { journalEntryId: 1 },
+          name: 'AddIncomeRecord_journalEntryId_partial_key',
+          unique: true,
+          partialFilterExpression: { journalEntryId: { $type: 'string' } },
+        },
+      ],
+    });
+  } catch {
+    // Partial index may already exist
+  }
+  journalEntryIndexFixed = true;
+}
+
 export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse) => {
   const authenticated = await verifyAuth(req, res);
   if (!authenticated || !req.user) return;
@@ -146,6 +175,8 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       return res.status(400).json({ error: { message: amountCheck.message, status: 400 } });
     }
     const numAmount = amountCheck.amount;
+
+    await ensureSparseJournalEntryIndex();
 
     const result = await prisma.$transaction(async (tx) => {
       let category;
