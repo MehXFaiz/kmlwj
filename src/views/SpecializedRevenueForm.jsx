@@ -622,19 +622,19 @@ export const SpecializedRevenueForm = ({
                     </div>
                   )}
 
-                  {/* End: Balance Summary */}
+                  {/* End: Total Income, Dues & Balance Summary */}
                   <div className="sm:col-span-2 mt-2 pt-4 border-t border-slate-800/80">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="rounded-xl bg-emerald-500/5 border border-emerald-500/20 p-3.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total Credit (Received)</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total Income (Credit)</span>
                         <span className="text-base font-extrabold text-emerald-400 mt-1 block">
                           Rs. {ledgerSummary.projectedCredit.toLocaleString()}
                         </span>
                       </div>
                       <div className="rounded-xl bg-rose-500/5 border border-rose-500/20 p-3.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total Debit (Paid / Due)</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Dues</span>
                         <span className="text-base font-extrabold text-rose-400 mt-1 block">
-                          Rs. {ledgerSummary.projectedDebit.toLocaleString()}
+                          Rs. {Math.max(0, ledgerSummary.projectedDebit - ledgerSummary.projectedCredit).toLocaleString()}
                         </span>
                       </div>
                       <div className={`rounded-xl border p-3.5 ${

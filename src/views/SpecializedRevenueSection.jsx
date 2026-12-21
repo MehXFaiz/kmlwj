@@ -222,7 +222,7 @@ export const SpecializedRevenueSection = ({
   }, [filtered]);
 
   const ledgerMetrics = useMemo(() => {
-    if (!isDebitCreditLedger) return { totalCredit: 0, totalDebit: 0, netBalance: 0, balanceMap: new Map() };
+    if (!isDebitCreditLedger) return { totalCredit: 0, totalDebit: 0, totalDues: 0, netBalance: 0, balanceMap: new Map() };
     const chronological = [...filtered].sort((a, b) => {
       const da = new Date(a.eventDate || a.createdAt).getTime();
       const db = new Date(b.eventDate || b.createdAt).getTime();
@@ -245,7 +245,8 @@ export const SpecializedRevenueSection = ({
       }
       balanceMap.set(item.id, running);
     }
-    return { totalCredit, totalDebit, netBalance: totalCredit - totalDebit, balanceMap };
+    const totalDues = Math.max(0, totalDebit - totalCredit);
+    return { totalCredit, totalDebit, totalDues, netBalance: totalCredit - totalDebit, balanceMap };
   }, [isDebitCreditLedger, filtered]);
 
   const handleExport = () => {
@@ -618,15 +619,11 @@ export const SpecializedRevenueSection = ({
                 {isDebitCreditLedger ? (
                   <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm font-bold">
                     <span className="text-slate-300">
-                      Credit: <span className="text-emerald-400 font-extrabold">Rs. {ledgerMetrics.totalCredit.toLocaleString()}</span>
+                      Total Income: <span className="text-emerald-400 font-extrabold">Rs. {ledgerMetrics.totalCredit.toLocaleString()}</span>
                     </span>
                     <span className="text-slate-600">|</span>
                     <span className="text-slate-300">
-                      Debit: <span className="text-rose-400 font-extrabold">Rs. {ledgerMetrics.totalDebit.toLocaleString()}</span>
-                    </span>
-                    <span className="text-slate-600">|</span>
-                    <span className="text-slate-300">
-                      Balance: <span className={`font-extrabold ${ledgerMetrics.netBalance >= 0 ? 'text-amber-400' : 'text-rose-400'}`}>Rs. {ledgerMetrics.netBalance.toLocaleString()}</span>
+                      Dues: <span className="text-rose-400 font-extrabold">Rs. {ledgerMetrics.totalDues.toLocaleString()}</span>
                     </span>
                     <span className="text-slate-400 font-normal">({filtered.length} records)</span>
                   </div>
@@ -661,6 +658,35 @@ export const SpecializedRevenueSection = ({
               </div>
             </div>
           </div>
+
+          {isDebitCreditLedger && (
+            <div className="px-4 sm:px-5 py-4 border-b border-slate-800/80 bg-slate-950/40 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-xl bg-emerald-500/5 border border-emerald-500/20 px-4 py-3">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total Income (Credit)</span>
+                <span className="text-lg font-extrabold text-emerald-400 mt-0.5 block">
+                  Rs. {ledgerMetrics.totalCredit.toLocaleString()}
+                </span>
+              </div>
+              <div className="rounded-xl bg-rose-500/5 border border-rose-500/20 px-4 py-3">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Dues</span>
+                <span className="text-lg font-extrabold text-rose-400 mt-0.5 block">
+                  Rs. {ledgerMetrics.totalDues.toLocaleString()}
+                </span>
+              </div>
+              <div className={`rounded-xl border px-4 py-3 ${
+                ledgerMetrics.netBalance >= 0
+                  ? 'bg-amber-500/10 border-amber-500/30'
+                  : 'bg-rose-500/10 border-rose-500/30'
+              }`}>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Balance</span>
+                <span className={`text-lg font-extrabold mt-0.5 block ${
+                  ledgerMetrics.netBalance >= 0 ? 'text-amber-300' : 'text-rose-300'
+                }`}>
+                  Rs. {ledgerMetrics.netBalance.toLocaleString()}
+                </span>
+              </div>
+            </div>
+          )}
 
           {loading ? (
             <div className="flex flex-col items-center justify-center py-16 gap-3 text-slate-400">
