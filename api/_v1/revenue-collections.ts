@@ -16,7 +16,7 @@ const accountingTxOptions = { maxWait: 10000, timeout: 30000 };
 // non-empty check — a caller bypassing the UI dropdown (e.g. direct API call)
 // could create records under fabricated categories that break category-based
 // reporting (CategorizedRevenues.jsx groups by exactly this fixed set).
-const ALLOWED_CATEGORIES = ['Zakat', 'Fitra', 'Membership Fee', 'Bus Booking', 'Haqqani Decoration'];
+const ALLOWED_CATEGORIES = ['Zakat', 'Fitra', 'Membership Fee', 'Bus Booking', 'Haqqani Decoration', 'Lights and Sounds'];
 
 let journalEntryIndexFixed = false;
 async function ensureSparseJournalEntryIndex() {
@@ -64,6 +64,23 @@ async function getIncomeAccountForCategory(category: string, tx: any) {
     if (haqqaniAcc) return haqqaniAcc;
   }
 
+  if (/lights\s*(&|and)\s*sounds/i.test(category)) {
+    const lightsAcc = await tx.account.findFirst({
+      where: {
+        OR: [
+          { glCode: '3020505' },
+          { accountName: { contains: 'Lights', mode: 'insensitive' } },
+          { accountName: { contains: 'Rizwan', mode: 'insensitive' } },
+        ],
+        accountType: { name: { in: ['Revenue', 'Income'], mode: 'insensitive' } },
+        isLocked: false,
+        children: { none: {} }
+      },
+      orderBy: { glCode: 'asc' }
+    });
+    if (lightsAcc) return lightsAcc;
+  }
+
   let searchKeyword = category;
   if (/membership/i.test(category)) searchKeyword = 'Membership';
   else if (/bus/i.test(category)) searchKeyword = 'Bus';
@@ -107,6 +124,63 @@ async function getIncomeAccountForCategory(category: string, tx: any) {
   }
 
   return acc;
+}
+
+async function postRevenueCollectionEntry(tx: any, params: {
+  category: string;
+  entryType?: string | null;
+  amount: number;
+  cashOrBankAccountId: string;
+  incomeAccountId: string;
+  reference: string;
+  description: string;
+  postedBy: string;
+  postingDate: Date;
+  ipAddress?: string;
+  userAgent?: string;
+}) {
+  const normalizedType = String(params.entryType || 'CREDIT').toUpperCase() === 'DEBIT' ? 'DEBIT' : 'CREDIT';
+  if (normalizedType === 'DEBIT') {
+    return AccountingService.postTransaction(tx, {
+      voucherType: 'BP',
+      postingDate: params.postingDate,
+      reference: params.reference,
+      description: params.description,
+      module: params.category,
+      postedBy: params.postedBy,
+      ipAddress: params.ipAddress,
+      userAgent: params.userAgent,
+      lines: [
+        {
+          accountId: params.incomeAccountId,
+          accountType: 'REVENUE',
+          debit: params.amount,
+          credit: 0,
+          description: `Debit: ${params.description}`,
+        },
+        {
+          accountId: params.cashOrBankAccountId,
+          accountType: 'ASSET',
+          debit: 0,
+          credit: params.amount,
+          description: `Payment: ${params.description}`,
+        },
+      ],
+    });
+  }
+  return AccountingService.postReceipt(tx, {
+    amount: params.amount,
+    cashOrBankAccountId: params.cashOrBankAccountId,
+    incomeAccountId: params.incomeAccountId,
+    reference: params.reference,
+    description: params.description,
+    module: params.category,
+    voucherType: 'BR',
+    postedBy: params.postedBy,
+    postingDate: params.postingDate,
+    ipAddress: params.ipAddress,
+    userAgent: params.userAgent,
+  });
 }
 
 import { isSuperAdmin, isAdminOrAbove, getDeletedFilter, runWithDeleted } from '../_utils/soft-delete.js';
@@ -443,14 +517,14 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           throw new Error(`No revenue account found in Chart of Accounts for ${item.category}`);
         }
 
-        const postingResult = await AccountingService.postReceipt(tx, {
+        const postingResult = await postRevenueCollectionEntry(tx, {
+          category: item.category,
+          entryType: (item as any).entryType,
           amount: item.amount,
           cashOrBankAccountId: debitAccountId!,
           incomeAccountId: incomeAccount.id,
           reference: `${item.category.slice(0, 3).toUpperCase()}-${item.receiptNo}`,
-          description: `${item.category} Receipt from ${item.title} ${item.subTitle ? `(${item.subTitle})` : ''}`,
-          module: item.category,
-          voucherType: 'BR',
+          description: `${item.category} ${String((item as any).entryType || 'CREDIT').toUpperCase() === 'DEBIT' ? 'Debit' : 'Receipt'} - ${item.title} ${item.subTitle ? `(${item.subTitle})` : ''}`,
           postedBy: req.user!.id,
           postingDate: item.eventDate || new Date(),
           ipAddress: req.headers['x-forwarded-for'] as string,
@@ -513,7 +587,8 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
     // Action: Create Record & Auto-Post to Ledger
     if (!await verifyPermission(req, res, ['revenueCollections.create', PERMS.CREATE_REVENUE_COLLECTION])) return;
 
-    const { category, title, subTitle, mobile, eventDate, quantity, rate, destination, amount, paymentMethod, bankAccountId, chequeNumber, remarks, memberId } = req.body;
+    const { category, title, subTitle, mobile, eventDate, quantity, rate, destination, amount, entryType, paymentMethod, bankAccountId, chequeNumber, remarks, memberId } = req.body;
+    const normalizedEntryType = String(entryType || 'CREDIT').toUpperCase() === 'DEBIT' ? 'DEBIT' : 'CREDIT';
 
     let linkedMember = null;
     if (memberId) {
@@ -587,14 +662,14 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       const refNo = count + 1;
 
       const postingResult = parsedAmount > 0
-        ? await AccountingService.postReceipt(tx, {
+        ? await postRevenueCollectionEntry(tx, {
+            category,
+            entryType: normalizedEntryType,
             amount: parsedAmount,
             cashOrBankAccountId: debitAccountId!,
             incomeAccountId: incomeAccount.id,
             reference: `${category.slice(0, 3).toUpperCase()}-${refNo}`,
-            description: `${category} Receipt from ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ''}`,
-            module: category,
-            voucherType: 'BR',
+            description: `${category} ${normalizedEntryType === 'DEBIT' ? 'Debit' : 'Receipt'} - ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ''}`,
             postedBy: req.user!.id,
             postingDate: eventDate ? new Date(eventDate) : new Date(),
             ipAddress: req.headers['x-forwarded-for'] as string,
@@ -626,6 +701,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           rate: rate ? parseFloat(rate) : null,
           destination: resolvedDestination,
           amount: parsedAmount,
+          entryType: normalizedEntryType,
           paymentMethod,
           bankAccountId: bankAccountId || null,
           chequeNumber: chequeNumber || null,
@@ -752,7 +828,8 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       return res.status(404).json({ error: { message: 'Record not found', status: 404 } });
     }
 
-    const { category, title, subTitle, mobile, eventDate, quantity, rate, destination, amount, paymentMethod, bankAccountId, chequeNumber, remarks, memberId } = req.body;
+    const { category, title, subTitle, mobile, eventDate, quantity, rate, destination, amount, entryType, paymentMethod, bankAccountId, chequeNumber, remarks, memberId } = req.body;
+    const normalizedEntryType = String(entryType || (existingItem as any).entryType || 'CREDIT').toUpperCase() === 'DEBIT' ? 'DEBIT' : 'CREDIT';
 
     let linkedMember = null;
     if (memberId) {
@@ -835,14 +912,14 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
       }
 
       const postingResult = parsedAmount > 0
-        ? await AccountingService.postReceipt(tx, {
+        ? await postRevenueCollectionEntry(tx, {
+            category,
+            entryType: normalizedEntryType,
             amount: parsedAmount,
             cashOrBankAccountId: debitAccountId!,
             incomeAccountId: incomeAccount.id,
             reference: `${category.slice(0, 3).toUpperCase()}-${existingItem.receiptNo}`,
-            description: `${category} Receipt from ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ''}`,
-            module: category,
-            voucherType: 'BR',
+            description: `${category} ${normalizedEntryType === 'DEBIT' ? 'Debit' : 'Receipt'} - ${resolvedTitle} ${finalSubTitle ? `(${finalSubTitle})` : ''}`,
             postedBy: req.user!.id,
             postingDate: eventDate ? new Date(eventDate) : new Date(),
             ipAddress: req.headers['x-forwarded-for'] as string,
@@ -863,6 +940,7 @@ export default makeHandler(async (req: AuthenticatedRequest, res: VercelResponse
           rate: rate ? parseFloat(rate) : null,
           destination: resolvedDestination,
           amount: parsedAmount,
+          entryType: normalizedEntryType,
           paymentMethod,
           bankAccountId: bankAccountId || null,
           chequeNumber: chequeNumber || null,

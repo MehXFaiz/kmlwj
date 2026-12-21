@@ -205,6 +205,7 @@ export const Sidebar = ({ isMobileOpen, setIsMobileOpen, isCollapsed, setIsColla
         { name: 'Opening Balances', hint: 'Set up financial-year opening balances', icon: Scale, path: '/opening-balances', module: 'openingBalances' },
         { name: t('sidebar.hallBookings', 'Hall Bookings'), hint: t('sidebar.hallBookingsHint', 'Manage hall reservations'), icon: Calendar, path: '/hall-bookings', module: 'hallBookings' },
         { name: t('sidebar.haqqaniDecoration', 'Haqqani Decoration'), hint: t('sidebar.haqqaniDecorationHint', 'Manage Haqqani decoration income & receipts'), icon: Sparkles, path: '/haqqani-decoration', module: 'revenueCollections' },
+        { name: t('sidebar.lightsAndSounds', 'Lights and Sounds Income'), hint: t('sidebar.lightsAndSoundsHint', 'Manage Lights and Sounds income & ledger'), icon: Sparkles, path: '/lights-and-sounds', module: 'revenueCollections' },
         { name: 'Monthly Donations (Inflow)', hint: 'Receive monthly donor contributions', icon: Calendar, path: '/monthly-donations', module: 'revenueCollections' },
         { name: 'General Donations (Inflow)', hint: 'Receive general & other donations', icon: Gift, path: '/general-donations', module: 'revenueCollections' },
         { name: 'Donations Received', hint: 'All charitable inflow receipts', icon: Receipt, path: '/donations-received', module: 'revenueCollections' },

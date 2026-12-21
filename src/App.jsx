@@ -61,6 +61,7 @@ const DonationReceiptForm = lazyWithRetry(() => import('./views/DonationReceiptF
 const MembershipFeeSection = lazyWithRetry(() => import('./views/CategorizedRevenues').then(m => ({ default: m.MembershipFeeSection })));
 const BusBookingSection = lazyWithRetry(() => import('./views/CategorizedRevenues').then(m => ({ default: m.BusBookingSection })));
 const HaqqaniDecorationSection = lazyWithRetry(() => import('./views/CategorizedRevenues').then(m => ({ default: m.HaqqaniDecorationSection })));
+const LightsAndSoundsSection = lazyWithRetry(() => import('./views/CategorizedRevenues').then(m => ({ default: m.LightsAndSoundsSection })));
 const ZakatSection = lazyWithRetry(() => import('./views/CategorizedRevenues').then(m => ({ default: m.ZakatSection })));
 const FitraSection = lazyWithRetry(() => import('./views/CategorizedRevenues').then(m => ({ default: m.FitraSection })));
 const SpecializedRevenueForm = lazyWithRetry(() => import('./views/SpecializedRevenueForm').then(m => ({ default: m.SpecializedRevenueForm })));
@@ -553,12 +554,27 @@ function App() {
             } />
             <Route path="/haqqani-decoration/new" element={
               <RouteGuard module="revenueCollections" action="create">
-                <SpecializedRevenueForm category="Haqqani Decoration" title="Haqqani Decoration Receipt" desc="Manage Haqqani decoration income, event bookings, and ledger receipts" titleLabel="Customer / Booker Name" subTitleLabel="Decoration / Event Details" dateLabel="Event Date" backPath="/haqqani-decoration" />
+                <SpecializedRevenueForm category="Haqqani Decoration" title="Haqqani Decoration Income" desc="Manage Haqqani decoration income, debit/credit ledger entries, and balance" titleLabel="Trans Description" subTitleLabel={null} dateLabel="Date" backPath="/haqqani-decoration" />
               </RouteGuard>
             } />
             <Route path="/haqqani-decoration/edit/:id" element={
               <RouteGuard module="revenueCollections" action="update">
-                <SpecializedRevenueForm category="Haqqani Decoration" title="Haqqani Decoration Receipt" desc="Manage Haqqani decoration income, event bookings, and ledger receipts" titleLabel="Customer / Booker Name" subTitleLabel="Decoration / Event Details" dateLabel="Event Date" backPath="/haqqani-decoration" />
+                <SpecializedRevenueForm category="Haqqani Decoration" title="Haqqani Decoration Income" desc="Manage Haqqani decoration income, debit/credit ledger entries, and balance" titleLabel="Trans Description" subTitleLabel={null} dateLabel="Date" backPath="/haqqani-decoration" />
+              </RouteGuard>
+            } />
+            <Route path="/lights-and-sounds" element={
+              <RouteGuard module="revenueCollections">
+                <LightsAndSoundsSection />
+              </RouteGuard>
+            } />
+            <Route path="/lights-and-sounds/new" element={
+              <RouteGuard module="revenueCollections" action="create">
+                <SpecializedRevenueForm category="Lights and Sounds" title="Lights and Sounds Income" desc="Manage Lights and Sounds income, debit/credit ledger entries, and balance" titleLabel="Trans Description" subTitleLabel={null} dateLabel="Date" backPath="/lights-and-sounds" />
+              </RouteGuard>
+            } />
+            <Route path="/lights-and-sounds/edit/:id" element={
+              <RouteGuard module="revenueCollections" action="update">
+                <SpecializedRevenueForm category="Lights and Sounds" title="Lights and Sounds Income" desc="Manage Lights and Sounds income, debit/credit ledger entries, and balance" titleLabel="Trans Description" subTitleLabel={null} dateLabel="Date" backPath="/lights-and-sounds" />
               </RouteGuard>
             } />
             <Route path="/zakat" element={

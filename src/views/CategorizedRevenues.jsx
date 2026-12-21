@@ -55,10 +55,21 @@ export const BusBookingSection = () => (
 export const HaqqaniDecorationSection = () => (
   <SpecializedRevenueSection
     category="Haqqani Decoration"
-    title="Haqqani Decoration"
-    desc="Manage Haqqani decoration income, event bookings, and general ledger receipts"
-    titleLabel="Customer / Booker Name"
-    subTitleLabel="Decoration / Event Details"
-    dateLabel="Event Date"
+    title="Haqqani Decoration Income"
+    desc="Manage Haqqani decoration income, debit/credit ledger entries, and balance"
+    titleLabel="Trans Description"
+    subTitleLabel={null}
+    dateLabel="Date"
+  />
+);
+
+export const LightsAndSoundsSection = () => (
+  <SpecializedRevenueSection
+    category="Lights and Sounds"
+    title="Lights and Sounds Income"
+    desc="Manage Lights and Sounds income, debit/credit ledger entries, and balance"
+    titleLabel="Trans Description"
+    subTitleLabel={null}
+    dateLabel="Date"
   />
 );

@@ -619,6 +619,7 @@ model RevenueCollection {
   rate           Float? // Rate per Head / Fee Rate
   destination    String?
   amount         Float
+  entryType      String?       @default("CREDIT")
   paymentMethod  PaymentMethod @default(CASH)
   bankAccountId  String?
   bankAccount    Account?      @relation("RevenueCollectionBankAccount", fields: [bankAccountId], references: [id])

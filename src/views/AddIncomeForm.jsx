@@ -70,11 +70,11 @@ export const AddIncomeForm = () => {
 
   const { flatAccounts, fetchAccountsList } = useCoaStore();
 
-  // Available categories without "Donation Income" (and without "Haqqani Decoration Income" for new entries, which has its own dedicated module)
+  // Available categories without "Donation Income" (and without "Haqqani Decoration Income" / "Rizwan Eco Sound Income" for new entries, which have their own dedicated modules)
   const availableCategories = useMemo(() => {
     return categories.filter(c => {
       if (c.name === 'Donation Income') return false;
-      if (!id && c.name === 'Haqqani Decoration Income') return false;
+      if (!id && (c.name === 'Haqqani Decoration Income' || c.name === 'Rizwan Eco Sound Income')) return false;
       return true;
     });
   }, [categories, id]);

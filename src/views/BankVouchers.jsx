@@ -597,6 +597,7 @@ export const BankVouchers = () => {
   const [period, setPeriod] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState('');
   const [selectedDay, setSelectedDay] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
   const [printItem, setPrintItem] = useState(null);
   const [editItem, setEditItem] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
@@ -620,6 +621,7 @@ export const BankVouchers = () => {
 
   const changeTab = (tab) => {
     setSelectedIds([]);
+    setSelectedCategory('all');
     navigate(tab === 'transfers' ? '/bank-vouchers?tab=transfers' : '/bank-vouchers');
   };
 
@@ -655,7 +657,41 @@ export const BankVouchers = () => {
     return {};
   }, [period, selectedMonth, selectedDay]);
 
-  const filtered = useMemo(() => {
+  const accountNameByCode = useMemo(() => {
+    const map = {};
+    for (const acc of flatAccounts || []) {
+      const code = acc.code || acc.glCode;
+      const name = acc.name || acc.accountName;
+      if (code && name) map[String(code)] = name;
+    }
+    return map;
+  }, [flatAccounts]);
+
+  const getVoucherCategory = (v) => {
+    if (v.voucherType === 'BT') {
+      const fromLine = v.lines?.find(line => Number(line.credit) > 0);
+      const toLine = v.lines?.find(line => Number(line.debit) > 0);
+      const fromName = fromLine?.accountName || accountNameByCode[String(fromLine?.accountCode || '')] || fromLine?.accountCode || 'Source';
+      const toName = toLine?.accountName || accountNameByCode[String(toLine?.accountCode || '')] || toLine?.accountCode || 'Destination';
+      return `${fromName} → ${toName}`;
+    }
+    const debitLine = v.lines?.find(line => Number(line.debit) > 0);
+    if (debitLine?.accountName) return debitLine.accountName;
+    if (debitLine?.accountCode && accountNameByCode[String(debitLine.accountCode)]) {
+      return accountNameByCode[String(debitLine.accountCode)];
+    }
+    if (debitLine?.description) {
+      const m = debitLine.description.match(/\(([^)]+)\)/);
+      if (m?.[1]) return m[1].trim();
+    }
+    if (v.description) {
+      const m = v.description.match(/\(([^)]+)\)/);
+      if (m?.[1]) return m[1].trim();
+    }
+    return v.reference ? stripSlipText(v.reference) || 'Uncategorized' : 'Uncategorized';
+  };
+
+  const filteredWithoutCategory = useMemo(() => {
     const query = search.toLowerCase();
     const { startDate, endDate } = dateRange;
     return vouchers.filter(v => {
@@ -667,13 +703,30 @@ export const BankVouchers = () => {
         if (startDate && day < startDate) return false;
         if (endDate && day >= endDate) return false;
       }
+      const cat = getVoucherCategory(v).toLowerCase();
       const matchesSearch =
         (v.voucherNo || '').toLowerCase().includes(query) ||
         (v.reference || '').toLowerCase().includes(query) ||
-        (v.description || '').toLowerCase().includes(query);
+        (v.description || '').toLowerCase().includes(query) ||
+        cat.includes(query);
       return matchesSearch;
     });
-  }, [vouchers, search, activeTab, dateRange]);
+  }, [vouchers, search, activeTab, dateRange, accountNameByCode]);
+
+  const categoryOptions = useMemo(() => {
+    const set = new Set();
+    for (const v of vouchers) {
+      const belongsToTab = activeTab === 'transfers' ? v.voucherType === 'BT' : v.voucherType !== 'BT';
+      if (!belongsToTab) continue;
+      set.add(getVoucherCategory(v));
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [vouchers, activeTab, accountNameByCode]);
+
+  const filtered = useMemo(() => {
+    if (selectedCategory === 'all') return filteredWithoutCategory;
+    return filteredWithoutCategory.filter(v => getVoucherCategory(v) === selectedCategory);
+  }, [filteredWithoutCategory, selectedCategory, accountNameByCode]);
 
   const getVoucherTotal = (v) => {
     if (!v.lines || !Array.isArray(v.lines)) return 0;
@@ -683,6 +736,23 @@ export const BankVouchers = () => {
   const totalAmount = useMemo(
     () => filtered.reduce((sum, v) => sum + getVoucherTotal(v), 0),
     [filtered]
+  );
+
+  const categoryTotals = useMemo(() => {
+    const byCat = new Map();
+    for (const v of filteredWithoutCategory) {
+      const cat = getVoucherCategory(v);
+      const row = byCat.get(cat) || { category: cat, total: 0, count: 0 };
+      row.total += getVoucherTotal(v);
+      row.count += 1;
+      byCat.set(cat, row);
+    }
+    return Array.from(byCat.values()).sort((a, b) => b.total - a.total);
+  }, [filteredWithoutCategory, accountNameByCode]);
+
+  const categoryGrandTotal = useMemo(
+    () => categoryTotals.reduce((sum, row) => sum + row.total, 0),
+    [categoryTotals]
   );
 
   const monthlyTotals = useMemo(() => {
@@ -1056,12 +1126,21 @@ export const BankVouchers = () => {
         </div>
       </div>
 
-      {/* Month-wise filter — mirrors Hall Booking */}
+      {/* Month-wise & Category-wise filters */}
       <div className="flex flex-wrap items-center gap-2">
-        <select value={period} onChange={e => setPeriod(e.target.value)}
-          className="rounded-xl bg-slate-900/60 border border-slate-800/80 px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-amber-500/50">
+        <select
+          value={period}
+          onChange={e => {
+            const val = e.target.value;
+            setPeriod(val);
+            if (val === 'month' && !selectedMonth) {
+              setSelectedMonth(new Date().toISOString().slice(0, 7));
+            }
+          }}
+          className="rounded-xl bg-slate-900/60 border border-slate-800/80 px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-amber-500/50"
+        >
           <option value="all">All dates</option>
-          <option value="month">{activeTab === 'transfers' ? 'Monthly transfers' : 'Monthly payments'}</option>
+          <option value="month">{activeTab === 'transfers' ? 'Monthly transfers' : 'Monthly expenses'}</option>
           <option value="3months">Last 3 months</option>
           <option value="6months">Last 6 months</option>
           <option value="day">Daily</option>
@@ -1074,7 +1153,95 @@ export const BankVouchers = () => {
           <DateInput type="date" value={selectedDay} onChange={e => setSelectedDay(e.target.value)}
             className="rounded-xl bg-slate-900/60 border border-slate-800/80 px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-amber-500/50" />
         )}
+        <select
+          value={selectedCategory}
+          onChange={e => setSelectedCategory(e.target.value)}
+          className="rounded-xl bg-slate-900/60 border border-slate-800/80 px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-amber-500/50 max-w-[260px]"
+        >
+          <option value="all">{activeTab === 'transfers' ? 'All Transfer Routes' : 'All Expense Categories'}</option>
+          {categoryOptions.map(cat => (
+            <option key={cat} value={cat}>{cat}</option>
+          ))}
+        </select>
+        {(period !== 'all' || selectedCategory !== 'all' || search.trim() !== '') && (
+          <button
+            type="button"
+            onClick={() => {
+              setPeriod('all');
+              setSelectedMonth('');
+              setSelectedDay('');
+              setSelectedCategory('all');
+              setSearch('');
+            }}
+            className="rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700/60 px-3 py-2 text-xs font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer"
+          >
+            Reset Filters
+          </button>
+        )}
       </div>
+
+      {/* Category-wise Breakdown for Selected Period */}
+      {categoryTotals.length > 0 && (
+        <section className="rounded-2xl border border-slate-800/60 bg-slate-900/50 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-200">
+                {activeTab === 'transfers' ? 'Category / Route-wise Transfer Summary' : 'Category-wise Expense Summary'}
+                {period === 'month' && selectedMonth
+                  ? ` — ${new Date(`${selectedMonth}-01T00:00:00`).toLocaleDateString(i18n.language, { year: 'numeric', month: 'long' })}`
+                  : ''}
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Breakdown by {activeTab === 'transfers' ? 'transfer route' : 'expense category'}. Click any category to filter vouchers.
+              </p>
+            </div>
+            <div className={`text-xs font-bold px-3 py-1.5 rounded-lg border ${activeTab === 'transfers' ? 'bg-emerald-950/40 border-emerald-800/40 text-emerald-300' : 'bg-amber-950/40 border-amber-800/40 text-amber-300'}`}>
+              Total: Rs {Math.round(categoryGrandTotal).toLocaleString()}
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] text-left">
+              <thead>
+                <tr className="bg-slate-950/40 text-[10px] uppercase tracking-wider text-slate-500">
+                  <th className="px-5 py-3">{activeTab === 'transfers' ? 'Transfer Route (From → To)' : 'Expense Category'}</th>
+                  <th className="px-5 py-3 text-right">Entries</th>
+                  <th className="px-5 py-3 text-right">Share</th>
+                  <th className="px-5 py-3 text-right">Total Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/50">
+                {categoryTotals.map(row => {
+                  const isActiveCat = selectedCategory === row.category;
+                  const sharePct = categoryGrandTotal > 0 ? Math.round((row.total / categoryGrandTotal) * 100) : 0;
+                  return (
+                    <tr
+                      key={row.category}
+                      onClick={() => setSelectedCategory(isActiveCat ? 'all' : row.category)}
+                      className={`text-xs cursor-pointer transition-colors ${
+                        isActiveCat
+                          ? (activeTab === 'transfers' ? 'bg-emerald-500/10 text-emerald-200' : 'bg-amber-500/10 text-amber-200')
+                          : 'text-slate-300 hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <td className="px-5 py-3 font-semibold flex items-center gap-2">
+                        <span>{row.category}</span>
+                        {isActiveCat && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">Filtered</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3 text-right">{row.count.toLocaleString()}</td>
+                      <td className="px-5 py-3 text-right text-slate-400">{sharePct}%</td>
+                      <td className={`px-5 py-3 text-right font-bold ${activeTab === 'transfers' ? 'text-emerald-300' : 'text-amber-300'}`}>
+                        Rs {Math.round(row.total).toLocaleString()}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {monthlyTotals.length > 0 && (
         <section className="rounded-2xl border border-slate-800/60 bg-slate-900/50 overflow-hidden">

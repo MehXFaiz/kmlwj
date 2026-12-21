@@ -43,49 +43,59 @@ export const SpecializedRevenueForm = ({
   const location = useLocation();
 
   // Determine category config based on pathname if not explicitly passed
-  const isBusBooking = location.pathname.includes('bus-booking');
-  const isHaqqaniDecoration = location.pathname.includes('haqqani-decoration');
+  const isBusBooking = location.pathname.includes('bus-booking') || category === 'Bus Booking';
+  const isHaqqaniDecoration = location.pathname.includes('haqqani-decoration') || category === 'Haqqani Decoration';
+  const isLightsAndSounds = location.pathname.includes('lights-and-sounds') || category === 'Lights and Sounds';
+  const isDebitCreditLedger = isHaqqaniDecoration || isLightsAndSounds;
   const activeCategory = isBusBooking
     ? 'Bus Booking'
     : isHaqqaniDecoration
       ? 'Haqqani Decoration'
-      : category;
+      : isLightsAndSounds
+        ? 'Lights and Sounds'
+        : category;
   const activeTitle = isBusBooking
     ? 'Bus Booking Receipt'
     : isHaqqaniDecoration
-      ? 'Haqqani Decoration Receipt'
-      : title;
+      ? 'Haqqani Decoration Income'
+      : isLightsAndSounds
+        ? 'Lights and Sounds Income'
+        : title;
   const activeDesc = isBusBooking
     ? 'Manage Jamia bus reservations, trip schedules, and ledger receipts'
     : isHaqqaniDecoration
-      ? 'Manage Haqqani decoration income, event bookings, and ledger receipts'
-      : desc;
+      ? 'Manage Haqqani decoration income, debit/credit ledger entries, and balance'
+      : isLightsAndSounds
+        ? 'Manage Lights and Sounds income, debit/credit ledger entries, and balance'
+        : desc;
   const activeTitleLabel = isBusBooking
     ? 'Booker Name'
-    : isHaqqaniDecoration
-      ? 'Customer / Booker Name'
+    : isDebitCreditLedger
+      ? 'Trans Description'
       : titleLabel;
   const activeSubTitleLabel = isBusBooking
     ? 'Bus / Vehicle Number'
-    : isHaqqaniDecoration
-      ? 'Decoration / Event Details'
+    : isDebitCreditLedger
+      ? ''
       : subTitleLabel;
   const activeDateLabel = isBusBooking
     ? 'Trip Date'
-    : isHaqqaniDecoration
-      ? 'Event Date'
+    : isDebitCreditLedger
+      ? 'Date'
       : dateLabel;
-  const activeShowDest = isBusBooking ? true : isHaqqaniDecoration ? false : showDest;
+  const activeShowDest = isBusBooking ? true : isDebitCreditLedger ? false : showDest;
   const activeDestLabel = isBusBooking ? 'Trip Destination' : destLabel;
-  const activeShowQty = (isBusBooking || isHaqqaniDecoration) ? false : showQty;
-  const activeQtyLabel = (isBusBooking || isHaqqaniDecoration) ? '' : qtyLabel;
-  const activeShowRate = (isBusBooking || isHaqqaniDecoration) ? false : showRate;
-  const activeRateLabel = (isBusBooking || isHaqqaniDecoration) ? '' : rateLabel;
+  const activeShowQty = (isBusBooking || isDebitCreditLedger) ? false : showQty;
+  const activeQtyLabel = (isBusBooking || isDebitCreditLedger) ? '' : qtyLabel;
+  const activeShowRate = (isBusBooking || isDebitCreditLedger) ? false : showRate;
+  const activeRateLabel = (isBusBooking || isDebitCreditLedger) ? '' : rateLabel;
   const activeBackPath = isBusBooking
     ? '/bus-bookings'
     : isHaqqaniDecoration
       ? '/haqqani-decoration'
-      : backPath;
+      : isLightsAndSounds
+        ? '/lights-and-sounds'
+        : backPath;
 
   const { collections, fetchCollections, addCollection, updateCollection, postCollection } = useRevenueCollectionStore();
   const { flatAccounts, fetchAccountsList } = useCoaStore();
@@ -120,6 +130,7 @@ export const SpecializedRevenueForm = ({
     quantity: activeShowQty ? 1 : '',
     rate: activeShowRate ? (isMembershipFee ? 500 : 300) : '',
     amount: '',
+    entryType: 'CREDIT',
     paymentMethod: 'CASH',
     bankAccountId: '',
     chequeNumber: '',
@@ -221,6 +232,7 @@ export const SpecializedRevenueForm = ({
           quantity: existing.quantity || '',
           rate: existing.rate || '',
           amount: existing.amount || '',
+          entryType: existing.entryType || 'CREDIT',
           paymentMethod: existing.paymentMethod || 'CASH',
           bankAccountId: existing.bankAccountId || '',
           chequeNumber: existing.chequeNumber || '',
@@ -245,6 +257,19 @@ export const SpecializedRevenueForm = ({
   const bankAccounts = useMemo(() => {
     return flatAccounts.filter(isGenuineBankAccount);
   }, [flatAccounts]);
+
+  const ledgerSummary = useMemo(() => {
+    if (!isDebitCreditLedger) return { totalCredit: 0, totalDebit: 0, currentBalance: 0, projectedCredit: 0, projectedDebit: 0, projectedBalance: 0 };
+    const others = collections.filter(c => c.category === activeCategory && (!id || c.id !== id));
+    const totalCredit = others.reduce((sum, c) => sum + ((String(c.entryType || 'CREDIT').toUpperCase() === 'CREDIT') ? (Number(c.amount) || 0) : 0), 0);
+    const totalDebit = others.reduce((sum, c) => sum + ((String(c.entryType || 'CREDIT').toUpperCase() === 'DEBIT') ? (Number(c.amount) || 0) : 0), 0);
+    const currentBalance = totalCredit - totalDebit;
+    const entryAmt = Number(form.amount) || 0;
+    const projectedCredit = totalCredit + (form.entryType === 'CREDIT' ? entryAmt : 0);
+    const projectedDebit = totalDebit + (form.entryType === 'DEBIT' ? entryAmt : 0);
+    const projectedBalance = projectedCredit - projectedDebit;
+    return { totalCredit, totalDebit, currentBalance, projectedCredit, projectedDebit, projectedBalance };
+  }, [isDebitCreditLedger, collections, activeCategory, id, form.amount, form.entryType]);
 
   const filteredMembersList = useMemo(() => {
     if (!memberSearch.trim()) return members.slice(0, 30);
@@ -306,6 +331,15 @@ export const SpecializedRevenueForm = ({
         setToast({ type: 'error', message: 'Purpose is required' });
         return;
       }
+    } else if (isDebitCreditLedger) {
+      if (!form.eventDate) {
+        setToast({ type: 'error', message: 'Date is required' });
+        return;
+      }
+      if (!form.remarks.trim()) {
+        setToast({ type: 'error', message: 'Trans Description is required' });
+        return;
+      }
     } else if (!form.title.trim()) {
       setToast({ type: 'error', message: `${activeTitleLabel} is required` });
       return;
@@ -337,19 +371,25 @@ export const SpecializedRevenueForm = ({
             `Purpose: ${form.purpose}`,
             (form.remarks || '').trim()
           ].filter(Boolean)
-        : [
-            (form.slipNo || '').trim() && `SLIP #: ${(form.slipNo || '').trim()}`,
-            form.fatherName && `Father: ${form.fatherName}`,
-            form.husbandName && `Husband: ${form.husbandName}`,
-            form.gham && `Gham: ${form.gham}`,
-            form.remarks
-          ].filter(Boolean);
+        : isDebitCreditLedger
+          ? [
+              (form.slipNo || '').trim() && `SLIP #: ${(form.slipNo || '').trim()}`,
+              form.remarks.trim()
+            ].filter(Boolean)
+          : [
+              (form.slipNo || '').trim() && `SLIP #: ${(form.slipNo || '').trim()}`,
+              form.fatherName && `Father: ${form.fatherName}`,
+              form.husbandName && `Husband: ${form.husbandName}`,
+              form.gham && `Gham: ${form.gham}`,
+              form.remarks
+            ].filter(Boolean);
 
       const payload = {
         ...form,
-        title: isBusBooking ? resolvedCommunity : form.title,
-        subTitle: isBusBooking ? form.purpose : form.subTitle,
+        title: isBusBooking ? resolvedCommunity : isDebitCreditLedger ? form.remarks.trim() : form.title,
+        subTitle: isBusBooking ? form.purpose : isDebitCreditLedger ? null : form.subTitle,
         category: activeCategory,
+        entryType: isDebitCreditLedger ? form.entryType : 'CREDIT',
         memberId: form.memberId || undefined,
         amount: Number(form.amount),
         quantity: form.quantity ? Number(form.quantity) : null,
@@ -434,7 +474,173 @@ export const SpecializedRevenueForm = ({
 
           {/* LEFT: Core Details */}
           <div className="lg:col-span-8 space-y-5">
-            {isBusBooking ? (
+            {isDebitCreditLedger ? (
+              <div className="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-slate-800 flex items-center gap-3 bg-slate-800/40">
+                  <span className="w-6 h-6 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold text-xs flex items-center justify-center shrink-0">01</span>
+                  <h3 className="text-sm font-semibold text-slate-200">{activeTitle} Details</h3>
+                </div>
+
+                <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* 1. Date */}
+                  <div>
+                    <label className={labelClass}>Date *</label>
+                    <DateInput
+                      type="date"
+                      required
+                      value={form.eventDate}
+                      onChange={e => setForm({ ...form, eventDate: e.target.value })}
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {/* 2. Slip Number */}
+                  <div>
+                    <label className={labelClass}>Slip Number</label>
+                    <input
+                      type="text"
+                      value={form.slipNo}
+                      onChange={e => setForm({ ...form, slipNo: e.target.value })}
+                      placeholder="Enter Slip Number (e.g. SLIP-001)"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {/* 3. Debit or Credit Option */}
+                  <div className="sm:col-span-2">
+                    <label className={labelClass}>Debit / Credit *</label>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {[
+                        { value: 'CREDIT', label: 'Credit (Received / Paid In)' },
+                        { value: 'DEBIT', label: 'Debit (Due / Paid Out)' }
+                      ].map((opt) => {
+                        const active = form.entryType === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setForm({ ...form, entryType: opt.value })}
+                            className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer text-center ${
+                              active
+                                ? opt.value === 'CREDIT'
+                                  ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300 shadow-sm'
+                                  : 'bg-rose-500/15 border-rose-500/60 text-rose-300 shadow-sm'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 4. Trans Description */}
+                  <div className="sm:col-span-2">
+                    <label className={labelClass}>Trans Description *</label>
+                    <input
+                      type="text"
+                      required
+                      value={form.remarks}
+                      onChange={e => setForm({ ...form, remarks: e.target.value })}
+                      placeholder="Enter transaction description..."
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {/* 5. Amount */}
+                  <div>
+                    <label className={labelClass}>Amount (PKR) *</label>
+                    <input
+                      type="number"
+                      step="1"
+                      min="1"
+                      required
+                      value={form.amount}
+                      onChange={e => setForm({ ...form, amount: e.target.value })}
+                      placeholder="0"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  {/* Payment Method */}
+                  <div>
+                    <label className={labelClass}>Payment Method *</label>
+                    <select
+                      value={form.paymentMethod}
+                      onChange={e => setForm({ ...form, paymentMethod: e.target.value })}
+                      className={inputClass}
+                    >
+                      <option value="CASH">Cash in Hand</option>
+                      <option value="BANK">Bank Transfer / Online</option>
+                      <option value="CHEQUE">Cheque</option>
+                    </select>
+                  </div>
+
+                  {form.paymentMethod !== 'CASH' && (
+                    <div>
+                      <label className={labelClass}>Bank Account *</label>
+                      <select
+                        required
+                        value={form.bankAccountId}
+                        onChange={e => setForm({ ...form, bankAccountId: e.target.value })}
+                        className={inputClass}
+                      >
+                        <option value="">Select Deposit Bank Account</option>
+                        {bankAccounts.map(acc => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.accountName} ({acc.glCode})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {form.paymentMethod === 'CHEQUE' && (
+                    <div>
+                      <label className={labelClass}>Cheque Number</label>
+                      <input
+                        type="text"
+                        value={form.chequeNumber}
+                        onChange={e => setForm({ ...form, chequeNumber: e.target.value })}
+                        placeholder="e.g. CHQ-981240"
+                        className={inputClass}
+                      />
+                    </div>
+                  )}
+
+                  {/* End: Balance Summary */}
+                  <div className="sm:col-span-2 mt-2 pt-4 border-t border-slate-800/80">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="rounded-xl bg-emerald-500/5 border border-emerald-500/20 p-3.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total Credit (Received)</span>
+                        <span className="text-base font-extrabold text-emerald-400 mt-1 block">
+                          Rs. {ledgerSummary.projectedCredit.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-rose-500/5 border border-rose-500/20 p-3.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total Debit (Paid / Due)</span>
+                        <span className="text-base font-extrabold text-rose-400 mt-1 block">
+                          Rs. {ledgerSummary.projectedDebit.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className={`rounded-xl border p-3.5 ${
+                        ledgerSummary.projectedBalance >= 0
+                          ? 'bg-amber-500/10 border-amber-500/30'
+                          : 'bg-rose-500/10 border-rose-500/30'
+                      }`}>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Balance</span>
+                        <span className={`text-base font-extrabold mt-1 block ${
+                          ledgerSummary.projectedBalance >= 0 ? 'text-amber-300' : 'text-rose-300'
+                        }`}>
+                          Rs. {ledgerSummary.projectedBalance.toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : isBusBooking ? (
               <div className="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-800 flex items-center gap-3 bg-slate-800/40">
                   <span className="w-6 h-6 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold text-xs flex items-center justify-center shrink-0">01</span>

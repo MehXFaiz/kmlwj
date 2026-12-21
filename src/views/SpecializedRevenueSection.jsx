@@ -40,10 +40,11 @@ export const SpecializedRevenueSection = ({
   const { members, fetchMembers } = useMemberStore();
 
   const isMembershipFee = category === 'Membership Fee';
+  const isDebitCreditLedger = category === 'Haqqani Decoration' || category === 'Lights and Sounds';
 
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const [viewMode, setViewMode] = useState('cards');
+  const [viewMode, setViewMode] = useState(isDebitCreditLedger ? 'table' : 'cards');
   const [period, setPeriod] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState('');
   const [selectedDay, setSelectedDay] = useState('');
@@ -57,9 +58,15 @@ export const SpecializedRevenueSection = ({
   const getBasePath = () => {
     if (category === 'Bus Booking') return '/bus-bookings';
     if (category === 'Haqqani Decoration') return '/haqqani-decoration';
+    if (category === 'Lights and Sounds') return '/lights-and-sounds';
     if (category === 'Zakat') return '/zakat';
     if (category === 'Fitra') return '/fitra';
     return '/membership-fees';
+  };
+
+  const getCleanDescription = (item) => {
+    const raw = (item.remarks || '').replace(/(?:SLIP\s*#\s*:?|Slip\s*No\s*:?)\s*[^|]+\s*\|?/gi, '').trim();
+    return raw || item.title || '—';
   };
 
   const dateRange = useMemo(() => {
@@ -193,6 +200,7 @@ export const SpecializedRevenueSection = ({
       const matchesSearch =
         c.title?.toLowerCase().includes(q) ||
         c.subTitle?.toLowerCase().includes(q) ||
+        c.remarks?.toLowerCase().includes(q) ||
         c.mobile?.includes(search) ||
         c.receiptNo?.toString().includes(search);
       if (!matchesSearch) return false;
@@ -213,6 +221,33 @@ export const SpecializedRevenueSection = ({
     return filtered.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
   }, [filtered]);
 
+  const ledgerMetrics = useMemo(() => {
+    if (!isDebitCreditLedger) return { totalCredit: 0, totalDebit: 0, netBalance: 0, balanceMap: new Map() };
+    const chronological = [...filtered].sort((a, b) => {
+      const da = new Date(a.eventDate || a.createdAt).getTime();
+      const db = new Date(b.eventDate || b.createdAt).getTime();
+      if (da !== db) return da - db;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
+    let running = 0;
+    let totalCredit = 0;
+    let totalDebit = 0;
+    const balanceMap = new Map();
+    for (const item of chronological) {
+      const amt = Number(item.amount) || 0;
+      const isDebit = String(item.entryType || 'CREDIT').toUpperCase() === 'DEBIT';
+      if (isDebit) {
+        totalDebit += amt;
+        running -= amt;
+      } else {
+        totalCredit += amt;
+        running += amt;
+      }
+      balanceMap.set(item.id, running);
+    }
+    return { totalCredit, totalDebit, netBalance: totalCredit - totalDebit, balanceMap };
+  }, [isDebitCreditLedger, filtered]);
+
   const handleExport = () => {
     if (filtered.length === 0) {
       showToast(`No ${title.toLowerCase()} available to export`, 'info');
@@ -220,6 +255,20 @@ export const SpecializedRevenueSection = ({
     }
 
     const exportData = filtered.map((item, index) => {
+      if (isDebitCreditLedger) {
+        const isDebit = String(item.entryType || 'CREDIT').toUpperCase() === 'DEBIT';
+        return {
+          'S.No': index + 1,
+          'Date': item.eventDate ? new Date(item.eventDate).toLocaleDateString('en-GB') : '',
+          'Slip #': resolveVoucherRecipientDetails(item).slipNo,
+          'Debit / Credit': isDebit ? 'DEBIT' : 'CREDIT',
+          'Trans Description': getCleanDescription(item),
+          'Amount': Number(item.amount || 0),
+          'Balance': ledgerMetrics.balanceMap.get(item.id) ?? 0,
+          'Payment Method': item.paymentMethod || 'CASH',
+          'Status': item.status || '',
+        };
+      }
       const row = {
         'S.No': index + 1,
         'Receipt No': item.receiptNo || '',
@@ -566,9 +615,26 @@ export const SpecializedRevenueSection = ({
               </div>
 
               <div className="flex items-center justify-between sm:justify-end gap-4 flex-wrap">
-                <div className="text-xs sm:text-sm font-bold text-slate-300">
-                  Total Amount: <span className="text-emerald-400 font-extrabold">Rs. {totalAmount.toLocaleString()}</span> ({filtered.length} records)
-                </div>
+                {isDebitCreditLedger ? (
+                  <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm font-bold">
+                    <span className="text-slate-300">
+                      Credit: <span className="text-emerald-400 font-extrabold">Rs. {ledgerMetrics.totalCredit.toLocaleString()}</span>
+                    </span>
+                    <span className="text-slate-600">|</span>
+                    <span className="text-slate-300">
+                      Debit: <span className="text-rose-400 font-extrabold">Rs. {ledgerMetrics.totalDebit.toLocaleString()}</span>
+                    </span>
+                    <span className="text-slate-600">|</span>
+                    <span className="text-slate-300">
+                      Balance: <span className={`font-extrabold ${ledgerMetrics.netBalance >= 0 ? 'text-amber-400' : 'text-rose-400'}`}>Rs. {ledgerMetrics.netBalance.toLocaleString()}</span>
+                    </span>
+                    <span className="text-slate-400 font-normal">({filtered.length} records)</span>
+                  </div>
+                ) : (
+                  <div className="text-xs sm:text-sm font-bold text-slate-300">
+                    Total Amount: <span className="text-emerald-400 font-extrabold">Rs. {totalAmount.toLocaleString()}</span> ({filtered.length} records)
+                  </div>
+                )}
               <div className="flex items-center bg-slate-950/80 p-1 rounded-xl border border-slate-800/80">
                 <button
                   type="button"
@@ -712,6 +778,31 @@ export const SpecializedRevenueSection = ({
                                 {item.eventDate ? formatDateDDMMYYYY(item.eventDate) : '—'}
                               </span>
                             </div>
+
+                            {isDebitCreditLedger && (
+                              <>
+                                <div className="flex items-center justify-between py-2.5">
+                                  <span className="text-slate-400 uppercase text-[10px] font-bold tracking-wider flex items-center gap-1.5">
+                                    <Tag className="w-3.5 h-3.5 text-amber-400" /> DEBIT / CREDIT
+                                  </span>
+                                  <span className={`text-xs font-extrabold uppercase ${
+                                    String(item.entryType || 'CREDIT').toUpperCase() === 'DEBIT' ? 'text-rose-400' : 'text-emerald-400'
+                                  }`}>
+                                    {String(item.entryType || 'CREDIT').toUpperCase()}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between py-2.5">
+                                  <span className="text-slate-400 uppercase text-[10px] font-bold tracking-wider flex items-center gap-1.5">
+                                    <DollarSign className="w-3.5 h-3.5 text-amber-400" /> BALANCE
+                                  </span>
+                                  <span className={`font-extrabold text-xs ${
+                                    (ledgerMetrics.balanceMap.get(item.id) ?? 0) >= 0 ? 'text-amber-300' : 'text-rose-300'
+                                  }`}>
+                                    Rs. {(ledgerMetrics.balanceMap.get(item.id) ?? 0).toLocaleString()}
+                                  </span>
+                                </div>
+                              </>
+                            )}
 
                             {isMembershipFee ? (
                               <>
@@ -861,17 +952,32 @@ export const SpecializedRevenueSection = ({
                         />
                       </th>
                     )}
-                    <th className="px-6 py-4">Receipt #</th>
-                    <th className="px-6 py-4">SLIP #</th>
-                    <th className="px-6 py-4">{titleLabel}</th>
-                    {subTitleLabel && <th className="px-6 py-4">{subTitleLabel}</th>}
-                    <th className="px-6 py-4">{dateLabel}</th>
-                    {showQty && <th className="px-6 py-4">{qtyLabel}</th>}
-                    {showRate && <th className="px-6 py-4">{rateLabel}</th>}
-                    {showDest && <th className="px-6 py-4">{destLabel}</th>}
-                    <th className="px-6 py-4">Total Amount</th>
-                    <th className="px-6 py-4">Status</th>
-                    <th className="px-6 py-4 text-right">Actions</th>
+                    {isDebitCreditLedger ? (
+                      <>
+                        <th className="px-6 py-4">Date</th>
+                        <th className="px-6 py-4">Slip #</th>
+                        <th className="px-6 py-4">Debit / Credit</th>
+                        <th className="px-6 py-4">Trans Description</th>
+                        <th className="px-6 py-4">Amount</th>
+                        <th className="px-6 py-4">Balance</th>
+                        <th className="px-6 py-4">Status</th>
+                        <th className="px-6 py-4 text-right">Actions</th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="px-6 py-4">Receipt #</th>
+                        <th className="px-6 py-4">SLIP #</th>
+                        <th className="px-6 py-4">{titleLabel}</th>
+                        {subTitleLabel && <th className="px-6 py-4">{subTitleLabel}</th>}
+                        <th className="px-6 py-4">{dateLabel}</th>
+                        {showQty && <th className="px-6 py-4">{qtyLabel}</th>}
+                        {showRate && <th className="px-6 py-4">{rateLabel}</th>}
+                        {showDest && <th className="px-6 py-4">{destLabel}</th>}
+                        <th className="px-6 py-4">Total Amount</th>
+                        <th className="px-6 py-4">Status</th>
+                        <th className="px-6 py-4 text-right">Actions</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/50 text-slate-300">
@@ -887,28 +993,68 @@ export const SpecializedRevenueSection = ({
                           />
                         </td>
                       )}
-                      <td className="px-6 py-4 font-mono text-xs font-bold text-slate-400">#{item.receiptNo}</td>
-                      <td className="px-6 py-4 font-mono text-xs font-bold text-amber-400">{resolveVoucherRecipientDetails(item).slipNo}</td>
-                      <td className="px-6 py-4">
-                        {isMembershipFee && (item.member?.id || item.memberId) ? (
-                          <Link to={`/members/${item.member?.id || item.memberId}`} className="font-bold text-slate-200 hover:text-amber-400 transition-colors">
-                            {item.title}
-                          </Link>
-                        ) : (
-                          <div className="font-bold text-slate-200">{item.title}</div>
-                        )}
-                        <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">{item.mobile || 'N/A'}{item.member?.address ? ` • ${item.member.address}` : ''}</div>
-                      </td>
-                      {subTitleLabel && (
-                        <td className="px-6 py-4 font-mono text-xs text-slate-300">{item.subTitle || '—'}</td>
+                      {isDebitCreditLedger ? (
+                        <>
+                          <td className="px-6 py-4 font-medium">
+                            {item.eventDate ? formatDateDDMMYYYY(item.eventDate) : '—'}
+                          </td>
+                          <td className="px-6 py-4 font-mono text-xs font-bold text-amber-400">
+                            {resolveVoucherRecipientDetails(item).slipNo}
+                          </td>
+                          <td className="px-6 py-4">
+                            {String(item.entryType || 'CREDIT').toUpperCase() === 'DEBIT' ? (
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20 text-[10px] font-bold uppercase tracking-wider">
+                                Debit
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-bold uppercase tracking-wider">
+                                Credit
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="font-semibold text-slate-200 max-w-xs truncate" title={getCleanDescription(item)}>
+                              {getCleanDescription(item)}
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">{paymentMethodLabel(item.paymentMethod)}</div>
+                          </td>
+                          <td className={`px-6 py-4 font-bold ${
+                            String(item.entryType || 'CREDIT').toUpperCase() === 'DEBIT' ? 'text-rose-400' : 'text-emerald-400'
+                          }`}>
+                            Rs. {(Number(item.amount) || 0).toLocaleString()}
+                          </td>
+                          <td className={`px-6 py-4 font-extrabold ${
+                            (ledgerMetrics.balanceMap.get(item.id) ?? 0) >= 0 ? 'text-amber-300' : 'text-rose-300'
+                          }`}>
+                            Rs. {(ledgerMetrics.balanceMap.get(item.id) ?? 0).toLocaleString()}
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-6 py-4 font-mono text-xs font-bold text-slate-400">#{item.receiptNo}</td>
+                          <td className="px-6 py-4 font-mono text-xs font-bold text-amber-400">{resolveVoucherRecipientDetails(item).slipNo}</td>
+                          <td className="px-6 py-4">
+                            {isMembershipFee && (item.member?.id || item.memberId) ? (
+                              <Link to={`/members/${item.member?.id || item.memberId}`} className="font-bold text-slate-200 hover:text-amber-400 transition-colors">
+                                {item.title}
+                              </Link>
+                            ) : (
+                              <div className="font-bold text-slate-200">{item.title}</div>
+                            )}
+                            <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">{item.mobile || 'N/A'}{item.member?.address ? ` • ${item.member.address}` : ''}</div>
+                          </td>
+                          {subTitleLabel && (
+                            <td className="px-6 py-4 font-mono text-xs text-slate-300">{item.subTitle || '—'}</td>
+                          )}
+                          <td className="px-6 py-4">
+                            <div className="font-medium">{item.eventDate ? formatDateDDMMYYYY(item.eventDate) : '—'}</div>
+                          </td>
+                          {showQty && <td className="px-6 py-4 font-bold text-slate-300">{item.quantity || 1}</td>}
+                          {showRate && <td className="px-6 py-4 text-slate-400">Rs. {item.rate?.toLocaleString() || '—'}</td>}
+                          {showDest && <td className="px-6 py-4 font-medium text-slate-300">{item.destination || '—'}</td>}
+                          <td className="px-6 py-4 font-bold text-emerald-400">Rs. {item.amount.toLocaleString()}</td>
+                        </>
                       )}
-                      <td className="px-6 py-4">
-                        <div className="font-medium">{item.eventDate ? formatDateDDMMYYYY(item.eventDate) : '—'}</div>
-                      </td>
-                      {showQty && <td className="px-6 py-4 font-bold text-slate-300">{item.quantity || 1}</td>}
-                      {showRate && <td className="px-6 py-4 text-slate-400">Rs. {item.rate?.toLocaleString() || '—'}</td>}
-                      {showDest && <td className="px-6 py-4 font-medium text-slate-300">{item.destination || '—'}</td>}
-                      <td className="px-6 py-4 font-bold text-emerald-400">Rs. {item.amount.toLocaleString()}</td>
                       <td className="px-6 py-4">
                         {item.status === 'Confirmed' ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 text-[10px] font-bold uppercase tracking-wider">

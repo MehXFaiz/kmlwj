@@ -85,6 +85,10 @@ export const ROUTE_PERMISSIONS = {
   '/haqqani-decoration/new': { module: 'revenueCollections', action: 'create' },
   '/haqqani-decoration/edit/:id': { module: 'revenueCollections', action: 'update' },
 
+  '/lights-and-sounds': { module: 'revenueCollections', action: 'view' },
+  '/lights-and-sounds/new': { module: 'revenueCollections', action: 'create' },
+  '/lights-and-sounds/edit/:id': { module: 'revenueCollections', action: 'update' },
+
   '/fitra': { module: 'revenueCollections', action: 'view' },
   '/fitra/new': { module: 'revenueCollections', action: 'create' },
   '/fitra/edit/:id': { module: 'revenueCollections', action: 'update' },
